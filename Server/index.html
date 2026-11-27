@@ -264,6 +264,36 @@ code{font-family:ui-monospace,'SF Mono',Menlo,monospace;font-size:calc(11.5px*va
   body.on-report .reptile,body.on-report .reptile b,body.on-report .stats td,body.on-report .stats th,body.on-report .sect,body.on-report .note{color:#000 !important}
   .pdot{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+.ctlcard{margin-bottom:16px}
+.ctlstat{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:11px}
+.ctltile{border:1px solid var(--line);border-radius:var(--r-ctl);padding:11px 13px;background:var(--panel2);display:flex;flex-direction:column;gap:2px;min-width:0}
+.ctltile span{font-size:calc(10.5px*var(--fsk));font-weight:700;color:var(--tx3);text-transform:uppercase;letter-spacing:.5px}
+.ctltile b{font-size:calc(19px*var(--fsk));font-weight:800}
+.ctltile small{font-size:calc(11px*var(--fsk));color:var(--tx3);font-weight:600}
+.ctltile.ok{border-color:color-mix(in srgb,var(--ok) 55%,var(--line))} .ctltile.ok b{color:var(--ok)}
+.ctltile.warn{border-color:color-mix(in srgb,var(--warn) 55%,var(--line))} .ctltile.warn b{color:var(--warn)}
+.ctltile.err{border-color:color-mix(in srgb,var(--err) 55%,var(--line))} .ctltile.err b{color:var(--err)}
+.ctlrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ctlok{color:var(--ok);font-weight:800}
+.ctlmsg{margin-top:10px;font-size:calc(12.5px*var(--fsk));font-weight:600;min-height:1em;color:var(--tx2)}
+.ctlmsg.ok{color:var(--ok)} .ctlmsg.warn{color:var(--warn)} .ctlmsg.err{color:var(--err)}
+.ctlwhy{background:color-mix(in srgb,var(--warn) 10%,var(--panel2));border:1px solid color-mix(in srgb,var(--warn) 45%,var(--line));
+  border-radius:var(--r-sm);padding:9px 12px;margin-bottom:12px;font-size:calc(12.5px*var(--fsk));font-weight:600}
+.ctlgrid{display:flex;flex-direction:column}
+.ctlr{display:grid;grid-template-columns:150px 1fr;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.ctlr:first-child{border-top:none}
+.ctlk{font-weight:700;font-size:calc(13px*var(--fsk))}
+.ctlv{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-width:0}
+.ctlv .note{margin:0}
+.ctlseg{display:inline-flex;flex-wrap:wrap}
+.ctlseg button:disabled{opacity:.45;cursor:not-allowed}
+.ctllive{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px 18px}
+.ctllive b{white-space:nowrap}
+.ctllive div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px dashed var(--line);padding:5px 0;font-size:calc(12.5px*var(--fsk))}
+.ctllive span{color:var(--tx2)} .ctllive b{font-variant-numeric:tabular-nums} .ctllive u{text-decoration:none;color:var(--tx3);font-weight:600}
+.ctlpre{background:var(--panel2);border:1px solid var(--line);border-radius:var(--r-sm);padding:9px 11px;margin:8px 0 0;font-size:12px;white-space:pre-wrap}
+.pill.good{color:var(--ok)} .pill.warn{color:var(--warn)} .pill.bad{color:var(--err)}
+@media(max-width:760px){ .ctlr{grid-template-columns:1fr;gap:6px} }
 .alcard.wide{grid-column:span 2}
 .alcard .top b small{font-weight:600;color:var(--tx3);margin-left:4px}
 .alparts{display:flex;flex-direction:column;gap:5px}
@@ -638,6 +668,8 @@ body.locked .shell,body.locked .mnav{display:none!important}
       <svg class="ic"><use href="#i-home"/></svg><span class="tip">Overview</span></button>
     <button class="rbtn" data-go="detail" aria-label="Detail">
       <svg class="ic"><use href="#i-chart"/></svg><span class="tip">Detail</span></button>
+    <button class="rbtn" data-go="control" aria-label="Control" style="display:none">
+      <svg class="ic"><use href="#i-sliders"/></svg><span class="tip">Control</span></button>
     <button class="rbtn" data-go="calc" aria-label="Calculations">
       <svg class="ic"><use href="#i-calc"/></svg><span class="tip">Calculations</span></button>
     <button class="rbtn" data-go="alarms" aria-label="Alarms">
@@ -739,6 +771,18 @@ body.locked .shell,body.locked .mnav{display:none!important}
       </section>
 
       <!-- ============ CALCULATIONS ============ -->
+      <!-- ============ CONTROL ============ -->
+      <section class="view" id="v-control">
+        <div class="toprow">
+          <div>
+            <div class="h1"><span>Control</span><span id="ctlTitle">—</span></div>
+            <p class="sub">Pump, water valve and fan of the cool room. Commands go from this server to the ESP32 over MQTT and need the control password.</p>
+          </div>
+          <div class="right"><span class="pill" id="ctlPill">—</span></div>
+        </div>
+        <div id="ctlBody"></div>
+      </section>
+
       <section class="view" id="v-calc">
         <div class="toprow">
           <div>
@@ -1325,6 +1369,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
 <nav class="mnav">
   <button class="on" data-go="overview"><svg class="ic sm"><use href="#i-home"/></svg>Overview</button>
   <button data-go="detail"><svg class="ic sm"><use href="#i-chart"/></svg>Detail</button>
+  <button data-go="control" style="display:none"><svg class="ic sm"><use href="#i-sliders"/></svg>Control</button>
   <button data-go="calc"><svg class="ic sm"><use href="#i-calc"/></svg>Calc</button>
   <button data-go="alarms"><svg class="ic sm"><use href="#i-bell"/></svg>Alarms<span class="mdot" id="mnavAlarm"></span></button>
   <button data-go="report"><svg class="ic sm"><use href="#i-report"/></svg>Report</button>
@@ -1469,7 +1514,8 @@ function applyRoom(room){
   ROOM=room;
   DEFS=(room.channels||[]).filter(function(c){ return !c.meta; })
         .map(function(c){ return {k:c.key, n:c.label, unit:c.unit, dec:c.dec,
-                                  diag:!!c.diag}; });
+                                  diag:!!c.diag, state:!!c.state,
+                                  on:c.on||'On', off:c.off||'Off'}; });
   KEYS=DEFS.map(function(d){ return d.k; });
   /* channels flagged meta are state, not measurements: the valve position
      and the round counter. They get a badge, not a chart. */
@@ -1480,6 +1526,7 @@ function applyRoom(room){
     return {id:g.id, title:g.title, short:g.short||g.title, unit:g.unit,
             dec:(g.dec==null?2:g.dec), cls:g.cls||'temp', icon:g.icon||'i-chart',
             diag:!!g.diag, paired:!!g.paired, series:ser,
+            state:!!g.state, optional:!!g.optional,
             a:ser[0]&&ser[0].k, b:ser[1]&&ser[1].k};
   });
   POS=room.position||null;
@@ -1488,6 +1535,7 @@ function applyRoom(room){
   });
   ROOM_COMBO_DEFAULT=((room.combo||{}).series||[]).map(function(x){ return x.k; });
   buildCombo();
+  if(typeof ctlRoomSync==='function') ctlRoomSync();
 }
 
 /* ---- sampling positions ----------------------------------------------
@@ -1567,7 +1615,27 @@ function buildCombo(){
   });
 }
 function visibleGroups(){
-  return S.diag ? GROUPS : GROUPS.filter(function(g){ return !g.diag; });
+  return GROUPS.filter(function(g){
+    if(g.diag && !S.diag) return false;
+    /* sensors that are wired in the logger but not fitted yet (the room
+       says which) stay out of sight until a value actually arrives */
+    if(g.optional && !groupHasData(g)) return false;
+    return true;
+  });
+}
+function groupHasData(g){
+  var keys=g.series.map(function(s){ return s.k; });
+  function any(r){ return r && keys.some(function(k){ return r[k]!=null && !isNaN(r[k]); }); }
+  if(any(S.cur)) return true;
+  return [S.rows,S.ovRows].some(function(rows){ return (rows||[]).some(any); });
+}
+function visSig(){ return visibleGroups().map(function(g){ return g.id; }).join(','); }
+/* an on/off channel: shown as words, not numbers */
+function defOf(k){ for(var i=0;i<DEFS.length;i++) if(DEFS[i].k===k) return DEFS[i]; return null; }
+function stateWord(k,v){
+  if(v==null||isNaN(v)) return '\u2014';
+  var d=defOf(k)||{on:'On',off:'Off'};
+  return v>0.5 ? d.on : d.off;
 }
 function groupById(id){
   for(var i=0;i<GROUPS.length;i++) if(GROUPS[i].id===id) return GROUPS[i];
@@ -1586,7 +1654,7 @@ var SPANS=[
   {id:'all',label:'All history',    ms:null}
 ];
 var LS='coolroom_v2';
-var PAGES=['overview','detail','calc','alarms','report','export','settings'];
+var PAGES=['overview','detail','control','calc','alarms','report','export','settings'];
 
 var S={
   page:'overview',
@@ -2209,6 +2277,7 @@ function go(page,quiet){
   if(page==='overview'||page==='detail') refresh();
   document.body.classList.toggle('on-report',page==='report');   /* print styles apply to this page only */
   if(page==='report' && typeof repShow==='function' && ROOM) repShow();
+  if(typeof ctlPage==='function') ctlPage(page==='control');
 }
 Array.prototype.forEach.call(document.querySelectorAll('[data-go]'),function(b){
   b.onclick=function(){ go(b.dataset.go); };
@@ -2297,7 +2366,7 @@ function chartOpts(g){
          ticks:{color:TH.tick,maxRotation:0,font:axisFont(),maxTicksLimit:8,
                 callback:function(v){return S.tickFmt(v);}}},
       y:{beginAtZero:!!CH.zero,
-         title:{display:true,text:g.title+' ('+g.unit+')',color:TH.tick,font:titleFont()},
+         title:{display:true,text:g.title+(g.unit?' ('+g.unit+')':''),color:TH.tick,font:titleFont()},
          grid:{color:gridClr('y')},
          ticks:yTicks(g.dec)}
     }
@@ -2342,6 +2411,33 @@ function ds(label,color,dashed,extra){
   if(extra) Object.keys(extra).forEach(function(k){ d[k]=extra[k]; });
   return d;
 }
+/* ---- on/off channels (pump, valve, water level) ----
+   Each one gets its own lane on the chart, so three on/off lines never sit
+   on top of each other: lane i runs from i*1.5 (off) to i*1.5+1 (on). */
+function laneY(i,v){ return (v==null||isNaN(v)) ? null : i*1.5+(v>0.5?1:0); }
+function stateChart(g,lines,sets,opts){
+  var top=(lines.length-1)*1.5+1;
+  sets.forEach(function(d){
+    d.stepped='before'; d.tension=0; d.fill=false; d.showLine=true;
+    d.borderWidth=Math.max(2,CH.w); d.pointRadius=0;
+  });
+  opts.plugins.alBands={bands:[]};
+  opts.scales.y={min:-0.35, max:top+0.35, beginAtZero:false,
+    title:{display:false},
+    grid:{color:gridClr('y')},
+    afterBuildTicks:function(ax){
+      ax.ticks=lines.map(function(ln,i){ return {value:i*1.5+0.5}; });
+    },
+    ticks:{color:TH.tick, font:axisFont(), autoSkip:false,
+      callback:function(v){
+        var i=Math.round((v-0.5)/1.5);
+        return lines[i]?lines[i].label:'';
+      }}};
+  opts.plugins.tooltip.callbacks.label=function(c){
+    var ln=lines[c.datasetIndex % lines.length]; if(!ln) return '';
+    return c.dataset.label+': '+stateWord(ln.k, c.raw?c.raw.v:null);
+  };
+}
 function chartKind(){ return CH.type==='bar'?'bar':'line'; }
 function chartHeight(single){
   var base = single ? 420 : 250;
@@ -2360,7 +2456,7 @@ function buildCharts(){
   var host=$('charts'); host.innerHTML='';
   S.lineSig=S.meas+'|'+(S.meas==='combo'
         ? COMBO.length
-        : GROUPS.map(function(g){ return plotLines(g).length; }).join(','));
+        : GROUPS.map(function(g){ return plotLines(g).length; }).join(','))+'|'+visSig();
   Object.keys(S.charts).forEach(function(k){ try{S.charts[k].destroy();}catch(e){} });
   S.charts={};
   if(!GROUPS.length) return;
@@ -2421,6 +2517,7 @@ function buildCharts(){
     lines.forEach(function(ln,i){ sets.push(ds(ln.label+' earlier',serColor(i),true)); });
     var opts=chartOpts(g);
     opts.plugins.alBands={bands:alBandsFor(g)};
+    if(g.state) stateChart(g,lines,sets,opts);
     S.charts[g.id]=new Chart($('c-'+g.id),{
       type:chartKind(), data:{datasets:sets}, options:opts, plugins:[alBandPlugin]
     });
@@ -2607,6 +2704,13 @@ function renderStats(){
       if(g.series.length>1) name+=' \u2014 '+srLabel;
       if(ln.p!=null) name+=' \u00b7 '+posLabel(ln.p);
       if(!s){ h+='<tr><td>'+name+'</td><td colspan="6" style="color:var(--tx3)">no data</td></tr>'; return; }
+      if(g.state){
+        var dd=defOf(ln.k)||{on:'On'};
+        h+='<tr><td>'+name+'</td><td>'+stateWord(ln.k,s.last)+'</td>'+
+           '<td colspan="5" style="text-align:right;color:var(--tx2)">'+
+           (dd.on==='On'?'on':'\u201c'+dd.on+'\u201d')+' '+Math.round(s.avg*100)+'% of the readings</td></tr>';
+        return;
+      }
       var chg=s.last-s.first;
       h+='<tr><td>'+name+'</td>'+
          '<td>'+fmt(s.last,d.dec)+'</td>'+
@@ -2631,7 +2735,8 @@ function renderOverview(){
   var state=age==null?'down':age<staleMs()?'live':age>6*3600e3?'down':'stale';
   var grid=$('tileGrid');
   var vis=visibleGroups();
-  if(grid.dataset.built!==ROOM.id+'|'+(S.diag?'d':'n')){
+  var builtKey=ROOM.id+'|'+(S.diag?'d':'n')+'|'+visSig();
+  if(grid.dataset.built!==builtKey){
     grid.innerHTML=vis.map(function(g){
       return '<button class="tile '+g.cls+'" data-open="'+g.id+'">'+
         '<div class="tile-top"><span class="tile-ic"><svg class="ic"><use href="#'+g.icon+'"/></svg></span>'+
@@ -2646,7 +2751,7 @@ function renderOverview(){
         '<div class="tile-f">last 6 hours<span class="go">Open'+
         '<svg class="ic sm" style="width:14px;height:14px"><use href="#i-arrow"/></svg></span></div></button>';
     }).join('');
-    grid.dataset.built=ROOM.id+'|'+(S.diag?'d':'n');
+    grid.dataset.built=builtKey;
     if(S.sparks){ Object.keys(S.sparks).forEach(function(k){ try{S.sparks[k].destroy();}catch(e){} }); S.sparks=null; }
     Array.prototype.forEach.call(grid.querySelectorAll('[data-open]'),function(b){
       b.onclick=function(){
@@ -2658,7 +2763,8 @@ function renderOverview(){
   vis.forEach(function(g){
     g.series.forEach(function(sr,i){
       var e=$('vv-'+g.id+'-'+i);
-      if(e) e.innerHTML=fmt(S.cur[sr.k],g.dec)+'<u>'+g.unit+'</u>';
+      if(e) e.innerHTML=g.state ? stateWord(sr.k,S.cur[sr.k])
+                                : fmt(S.cur[sr.k],g.dec)+'<u>'+g.unit+'</u>';
     });
     var dl=$('dl-'+g.id);
     if(dl){
@@ -2690,7 +2796,7 @@ function renderOverview(){
 
   $('miniGrid').innerHTML=vis.slice(0,5).map(function(g){
     return '<div class="minibox"><div class="k">'+g.short+'</div><div class="v">'+
-           fmt(S.cur[g.series[0].k],g.dec)+'</div></div>';
+           (g.state?stateWord(g.series[0].k,S.cur[g.series[0].k]):fmt(S.cur[g.series[0].k],g.dec))+'</div></div>';
   }).join('')+'<div class="minibox"><div class="k">Readings</div><div class="v" id="miniN">\u2014</div></div>';
 }
 
@@ -2768,6 +2874,12 @@ function renderOvChart(){
   var h='<tr><th>Sensor</th><th>Latest</th><th>Min</th><th>Max</th><th>Average</th></tr>';
   DEFS.filter(function(d){ return S.diag||!d.diag; }).forEach(function(d){
     var s=st[d.k];
+    if(d.state){
+      h+='<tr><td>'+d.n+'</td>'+(s?'<td>'+stateWord(d.k,s.last)+'</td><td colspan="3">'+
+         Math.round(s.avg*100)+'% of today '+(d.on==='On'?'on':'\u201c'+d.on.toLowerCase()+'\u201d')+'</td>'
+         :'<td colspan="4" style="color:var(--tx3)">no readings today</td>')+'</tr>';
+      return;
+    }
     h+='<tr><td>'+d.n+'</td>'+
       (s?'<td>'+fmt(s.last,d.dec)+' '+d.unit+'</td><td>'+fmt(s.min,d.dec)+'</td><td>'+
          fmt(s.max,d.dec)+'</td><td>'+fmt(s.avg,d.dec)+'</td>'
@@ -2973,8 +3085,11 @@ async function renderDetail(w){
      when that changes, or the datasets and the lines fall out of step. */
   var sig=S.meas+'|'+(S.meas==='combo'
         ? COMBO.length
-        : GROUPS.map(function(g){ return plotLines(g).length; }).join(','));
-  if(sig!==S.lineSig){ S.lineSig=sig; buildCharts(); }
+        : GROUPS.map(function(g){ return plotLines(g).length; }).join(','))+'|'+visSig();
+  if(sig!==S.lineSig){
+    if(S.chipSig!==visSig()){ S.chipSig=visSig(); buildMeasChips(); chipSet('measChips','m',S.meas); }
+    buildCharts(); S.lineSig=sig;
+  }
 
   var ids=Object.keys(S.charts);
   if(!ids.length) return;
@@ -3008,10 +3123,12 @@ async function renderDetail(w){
       var lines=plotLines(g), n=lines.length;
       lines.forEach(function(ln,i){
         var src=rowsForPos(S.rows,ln.p);
-        ch.data.datasets[i].data=src.map(function(r){return {x:r.t,y:r[ln.k],p:POS?r[POS.key]:null};});
+        ch.data.datasets[i].data=src.map(function(r){
+          return {x:r.t, y:g.state?laneY(i,r[ln.k]):r[ln.k], v:r[ln.k], p:POS?r[POS.key]:null};});
         if(ch.data.datasets[n+i]){
           var cmp=cmpRows?rowsForPos(cmpRows,ln.p):null;
-          ch.data.datasets[n+i].data=cmp?cmp.map(function(r){return {x:r.t,y:r[ln.k]};}):[];
+          ch.data.datasets[n+i].data=cmp?cmp.map(function(r){
+            return {x:r.t, y:g.state?laneY(i,r[ln.k]):r[ln.k], v:r[ln.k]};}):[];
         }
       });
       if(ch.options.plugins.alBands) ch.options.plugins.alBands.bands=alBandsFor(g);
@@ -4687,7 +4804,7 @@ function alClear(){
    one's limits are drawn as lines in its dot colour and nothing is shaded,
    because no single area is "out of limits" for all of them. */
 function alBandsFor(g){
-  if(!AL_UI.bands) return [];
+  if(!AL_UI.bands || g.state) return [];
   var out=[];
   g.series.forEach(function(sr){
     var r=alRules()[sr.k];
@@ -5019,6 +5136,284 @@ function wireReport(){
 /* called when the page is opened, and when the room changes underneath it */
 function repShow(){ repBuildDays(); repLoad(false); }
 function repReset(){ REP.sig=''; REP.rows=[]; REP.day=null; var s=$('repDay'); if(s) s.innerHTML=''; var b=$('repBody'); if(b) b.innerHTML=''; }
+/* ================================================================
+   Control — the cool room ESP32 (pump, valve, fan) from the dashboard.
+   The server holds the MQTT connection and checks the control password;
+   this page only shows the state and asks the server to send commands.
+   ================================================================ */
+var CTL={on:false, timer:null, snap:null, at:0, err:'', pend:null, fast:0, busy:false};
+var CTL_KEY='coolroom.ctl';
+
+function ctlRoomSync(){
+  var has=!!(ROOM && ROOM.control);
+  Array.prototype.forEach.call(document.querySelectorAll('[data-go="control"]'),function(b){
+    b.style.display=has?'':'none';
+  });
+  if(!has && S && S.page==='control') go('overview');
+}
+function ctlTok(){
+  try{
+    var t=JSON.parse(sessionStorage.getItem(CTL_KEY)||'null');
+    if(t && t.exp>Date.now()) return t.tok;
+  }catch(e){}
+  return null;
+}
+function ctlSetTok(tok,ttl){
+  try{
+    if(tok) sessionStorage.setItem(CTL_KEY,JSON.stringify({tok:tok,exp:Date.now()+ttl*1000}));
+    else sessionStorage.removeItem(CTL_KEY);
+  }catch(e){}
+}
+/* each successful command renews the server's 30 minutes; mirror that here */
+function ctlTouchTok(){
+  var t=ctlTok(); if(t) ctlSetTok(t,30*60);
+}
+async function ctlPost(path,body){
+  var r=await fetch(apiBase()+path,{method:'POST',cache:'no-store',
+    headers:{'Content-Type':'application/json','X-Requested-With':'coolroom'},
+    body:JSON.stringify(body||{})});
+  var j={}; try{ j=await r.json(); }catch(e){}
+  j._status=r.status;
+  return j;
+}
+
+/* ---- page life ---- */
+function ctlPage(on){
+  if(on===CTL.on) { if(on) ctlPoll(); return; }
+  CTL.on=on;
+  clearTimeout(CTL.timer);
+  if(on){ ctlRender(); ctlPoll(); }
+}
+async function ctlPoll(){
+  clearTimeout(CTL.timer);
+  if(!CTL.on) return;
+  if(!ROOM || !ROOM.control || DEMO){ ctlRender(); return; }
+  try{
+    CTL.snap=await getJSON('/api/control/state');
+    CTL.at=Date.now(); CTL.err='';
+  }catch(e){ CTL.err=e.message; }
+  ctlCheckPending();
+  ctlRender();
+  /* faster while a command is waiting for the ESP32 to confirm it */
+  CTL.timer=setTimeout(ctlPoll, CTL.pend ? 1000 : 2500);
+}
+
+/* ---- what the ESP32 has confirmed ---- */
+function ctlConfirms(p,s){
+  if(!s) return false;
+  switch(p.cmd){
+    case 'manual':    return (s.mode==='manual')===(p.value==='ON');
+    case 'pump':      return s.pump===(p.value==='ON'?1:0);
+    case 'valve':     return s.valve===(p.value==='ON'?1:0);
+    case 'fan':       return s.fan===(p.value==='ON'?1:0);
+    case 'fan_speed': return s.fan_speed===parseInt(p.value,10);
+    case 'keepalive': return s.state_age_s!=null && s.state_age_s*1000 < Date.now()-p.at+500;
+    case 'read':      return s.data_age_s!=null && s.data_age_s*1000 < Date.now()-p.at+500;
+  }
+  return false;
+}
+function ctlCheckPending(){
+  var p=CTL.pend; if(!p) return;
+  if(ctlConfirms(p,CTL.snap)){ CTL.pend=null; ctlMsg(p.label+' \u2014 done.','ok'); return; }
+  if(Date.now()-p.at>12000){
+    CTL.pend=null;
+    ctlMsg(p.label+' was sent, but the ESP32 has not confirmed it yet. Check its status before trying again.','warn');
+  }
+}
+function ctlMsg(t,kind){
+  var m=$('ctlMsg'); if(!m) return;
+  m.textContent=t||''; m.className='ctlmsg '+(kind||'');
+}
+
+/* ---- actions ---- */
+async function ctlUnlock(){
+  var inp=$('ctlPw'), pw=inp?inp.value:'';
+  if(!pw){ ctlMsg('Type the control password first.','warn'); if(inp) inp.focus(); return; }
+  var b=$('ctlUnlockBtn'); if(b) b.disabled=true;
+  try{
+    var r=await ctlPost('/api/control/unlock',{password:pw});
+    if(r.ok){
+      ctlSetTok(r.token,r.ttl_s||1800);
+      if(inp) inp.value='';
+      ctlMsg('Unlocked. Controls stay open for 30 minutes after your last command.','ok');
+      log('Controls unlocked','s');
+    }else{
+      ctlMsg(r.message||r.error||('Could not unlock (HTTP '+r._status+')'),'err');
+    }
+  }catch(e){ ctlMsg('Could not reach the server: '+e.message,'err'); }
+  finally{ if(b) b.disabled=false; ctlRender(); }
+}
+async function ctlLock(){
+  var t=ctlTok(); ctlSetTok(null);
+  try{ if(t) await ctlPost('/api/control/lock',{token:t}); }catch(e){}
+  ctlMsg('Locked.',''); ctlRender();
+}
+async function ctlSend(cmd,value,label){
+  var t=ctlTok();
+  if(!t){ ctlMsg('Locked \u2014 enter the control password first.','warn'); ctlRender(); return; }
+  if(CTL.busy) return;
+  CTL.busy=true; ctlMsg(label+' \u2014 sending\u2026',''); ctlRender();
+  try{
+    var r=await ctlPost('/api/control/cmd',{room:ROOM.id,token:t,cmd:cmd,value:value});
+    if(r.ok){
+      ctlTouchTok();
+      CTL.pend={cmd:cmd,value:String(value),label:label,at:Date.now()};
+      ctlMsg(label+' \u2014 sent, waiting for the ESP32\u2026','');
+      log('Control: '+label,'s');
+    }else{
+      if(r.locked){ ctlSetTok(null); }
+      ctlMsg(r.error||('Not sent (HTTP '+r._status+')'),'err');
+    }
+  }catch(e){ ctlMsg('Not sent \u2014 could not reach the server: '+e.message,'err'); }
+  finally{ CTL.busy=false; ctlRender(); ctlPoll(); }
+}
+
+/* ---- drawing ---- */
+function ctlOnOff(v){ return v==null?'\u2014':(v?'On':'Off'); }
+function ctlLeft(s){
+  if(!s || s.manual_left_s==null) return null;
+  var left=Math.max(0, s.manual_left_s - Math.round((Date.now()-CTL.at)/1000));
+  return pad(Math.floor(left/60))+':'+pad(left%60);
+}
+function ctlAge(sec){
+  if(sec==null) return 'never';
+  if(sec<90) return Math.round(sec)+' s ago';
+  if(sec<5400) return Math.round(sec/60)+' min ago';
+  return (sec/3600).toFixed(1)+' h ago';
+}
+/* The page is four boxes, and each is redrawn only when what it shows has
+   changed. Rebuilding everything on every poll would wipe the password box
+   while someone types in it, and could swallow a click that lands just as
+   the buttons are replaced. */
+function ctlBox(id,html,wire){
+  var e=$(id); if(!e) return;
+  if(e.dataset.h===html) return;
+  e.dataset.h=html; e.innerHTML=html;
+  if(wire) wire(e);
+}
+function ctlSkeleton(host){
+  if($('ctlS')) return;
+  host.innerHTML=
+    '<div class="card pad ctlcard"><div class="sect">Status now</div><div id="ctlS"></div></div>'+
+    '<div class="card pad ctlcard"><div class="sect">Control password</div><div id="ctlL"></div><div class="ctlmsg" id="ctlMsg"></div></div>'+
+    '<div class="card pad ctlcard"><div class="sect">Manual control</div><div id="ctlC"></div></div>'+
+    '<div class="card pad ctlcard"><div class="sect">Live values from the ESP32</div><div id="ctlV"></div></div>';
+}
+function ctlNotice(host,t){
+  host.innerHTML='<div class="card pad"><div class="note">'+t+'</div></div>';
+}
+function ctlRender(){
+  var host=$('ctlBody'); if(!host) return;
+  setTx('ctlTitle', ROOM?ROOM.short:'—');
+  var pill=$('ctlPill');
+  if(!ROOM || !ROOM.control){ if(pill) pill.textContent='—'; return ctlNotice(host,'This room has no controls.'); }
+  if(DEMO){ return ctlNotice(host,'Controls work only when the page is opened from the server.'); }
+  var s=CTL.snap, tok=ctlTok();
+  if(!s){
+    if(pill) pill.textContent=CTL.err?'Server not reachable':'Loading…';
+    return ctlNotice(host, CTL.err?'Could not read the state: '+CTL.err:'Reading the state…');
+  }
+  ctlSkeleton(host);
+  var online=!!s.online, manual=s.mode==='manual', brokerOk=s.broker&&s.broker.connected;
+  if(pill){
+    pill.textContent=!brokerOk?'Broker disconnected':online?(manual?'Online · Manual':'Online · Auto'):'ESP32 offline';
+    pill.className='pill '+(!brokerOk||!online?'bad':manual?'warn':'good');
+  }
+  var left=ctlLeft(s);
+
+  /* status */
+  ctlBox('ctlS','<div class="ctlstat">'+
+    ctlTile('ESP32', online?'Online':'Offline', online?'ok':'err', s.status_said?('said “'+s.status_said+'”'):'')+
+    ctlTile('Mode', s.mode?(manual?'Manual':'Auto'):'—', manual?'warn':'', manual&&left?('ends in '+left):'')+
+    ctlTile('Pump', ctlOnOff(s.pump), s.pump?'ok':'')+
+    ctlTile('Water valve', ctlOnOff(s.valve), s.valve?'ok':'')+
+    ctlTile('Fan', ctlOnOff(s.fan), s.fan?'ok':'', s.fan_speed!=null?('speed '+s.fan_speed+'%'):'')+
+    ctlTile('Water level', s.float==null?'—':(s.float?'Water':'No water'), s.float===0?'err':s.float?'ok':'')+
+    '</div><div class="note" style="margin-top:11px">Last state from the ESP32 '+ctlAge(s.state_age_s)+
+    ', last sensor reading '+ctlAge(s.data_age_s)+'. Broker: '+(s.broker.host||'')+(brokerOk?' (connected)':' (not connected)')+'.</div>');
+
+  /* password */
+  var lh;
+  if(!s.password_set){
+    lh='<div class="note">Controls are switched off until a password is set on the server. In the server terminal run:'+
+       '<pre class="ctlpre">cd /home/ubuntu/coolroom_web\npython3 coolroom_api.py --set-control-password\nsudo systemctl restart coolroom</pre></div>';
+  }else if(tok){
+    lh='<div class="ctlrow"><span class="ctlok">✓ Unlocked</span><span class="note" style="flex:1">Locks by itself 30 minutes after your last command.</span>'+
+       '<button class="btn sm" type="button" id="ctlLockBtn">Lock now</button></div>';
+  }else{
+    lh='<form class="ctlrow" id="ctlForm" autocomplete="off"><input type="password" id="ctlPw" placeholder="Control password" '+
+       'autocomplete="current-password" style="max-width:240px">'+
+       '<button class="btn sm pri" type="submit" id="ctlUnlockBtn">Unlock</button></form>'+
+       '<div class="note" style="margin-top:8px">Viewing needs no password. Every command does. After 5 wrong tries this address is locked out for 15 minutes.</div>';
+  }
+  ctlBox('ctlL',lh,function(e){
+    var f=$('ctlForm'); if(f) f.onsubmit=function(ev){ ev.preventDefault(); ctlUnlock(); };
+    var lb=$('ctlLockBtn'); if(lb) lb.onclick=ctlLock;
+  });
+
+  /* controls: why they are off, in the order that matters */
+  var why='';
+  if(!s.password_set) why='No control password is set on the server yet.';
+  else if(!brokerOk) why='The dashboard server is not connected to the MQTT broker'+(s.broker.error?' ('+s.broker.error+')':'')+'.';
+  else if(!online) why='The ESP32 is offline — commands cannot reach it.';
+  else if(!tok) why='Locked — enter the control password to use the controls.';
+  var canMode=!why, canDev=canMode&&manual;
+  if(canMode && !manual) why='In Auto mode the ESP32 runs the equipment itself. Switch to Manual to control it by hand.';
+  var dis=function(ok){ return (ok && !CTL.busy)?'':' disabled'; };
+  var segBtns=function(cmd,cur,opts,ok,label){
+    return '<div class="seg ctlseg">'+opts.map(function(o){
+      return '<button type="button" data-c="'+cmd+'" data-v="'+o.v+'" data-l="'+label+': '+o.t+'"'+
+        ' class="'+(String(cur)===String(o.v)?'on':'')+'"'+dis(ok)+'>'+o.t+'</button>';
+    }).join('')+'</div>';
+  };
+  var oo=function(v){ return v==null?'':(v?'ON':'OFF'); };
+  ctlBox('ctlC',(why?'<div class="ctlwhy">'+why+'</div>':'')+'<div class="ctlgrid">'+
+     ctlRowH('Mode', segBtns('manual', s.mode?(manual?'ON':'OFF'):'', [{v:'OFF',t:'Auto'},{v:'ON',t:'Manual'}], canMode,'Mode'),
+        manual?'Manual ends by itself'+(left?' in '+left:'')+'.':'')+
+     ctlRowH('Keep Manual on', '<button class="btn sm" type="button" data-c="keepalive" data-v="1" data-l="Extend Manual mode"'+dis(canDev)+'>Extend time</button>',
+        'Restarts the Manual countdown.')+
+     ctlRowH('Pump', segBtns('pump', oo(s.pump), [{v:'OFF',t:'Off'},{v:'ON',t:'On'}], canDev,'Pump'))+
+     ctlRowH('Water valve', segBtns('valve', oo(s.valve), [{v:'OFF',t:'Off'},{v:'ON',t:'On'}], canDev,'Water valve'))+
+     ctlRowH('Fan', segBtns('fan', oo(s.fan), [{v:'OFF',t:'Off'},{v:'ON',t:'On'}], canDev,'Fan'))+
+     ctlRowH('Fan speed', segBtns('fan_speed', s.fan_speed==null?'':s.fan_speed,
+        [0,25,50,75,100].map(function(x){ return {v:String(x),t:x+'%'}; }), canDev,'Fan speed'))+
+     ctlRowH('Sensors', '<button class="btn sm" type="button" data-c="read" data-v="1" data-l="Read sensors now"'+dis(canDev)+'>Read sensors now</button>',
+        'Asks the ESP32 for a fresh reading.')+
+     '</div><div class="note" style="margin-top:12px">The Auto settings (start and stop conditions) are still edited in Node-RED.</div>',
+    function(e){
+      Array.prototype.forEach.call(e.querySelectorAll('[data-c]'),function(b){
+        b.onclick=function(){
+          if(b.classList.contains('on')) return;
+          ctlSend(b.dataset.c, b.dataset.v, b.dataset.l);
+        };
+      });
+    });
+
+  /* live values */
+  var live=s.data||{}, keys=DEFS.filter(function(d){ return live[d.k]!=null; });
+  ctlBox('ctlV', !keys.length ? '<div class="note">No sensor message received since the dashboard server started.</div>' :
+    '<div class="ctllive">'+keys.map(function(d){
+      var v=live[d.k];
+      return '<div><span>'+d.n+'</span><b>'+(d.state?stateWord(d.k,v):fmt(v,d.dec)+(d.unit?' <u>'+d.unit+'</u>':''))+'</b></div>';
+    }).join('')+'</div><div class="note" style="margin-top:10px">Received '+ctlAge(s.data_age_s)+
+    '. These come straight from the ESP32; the charts use what Node-RED saves.</div>');
+}
+function ctlTile(k,v,cls,sub){
+  return '<div class="ctltile '+(cls||'')+'"><span>'+k+'</span><b>'+v+'</b>'+(sub?'<small>'+sub+'</small>':'')+'</div>';
+}
+function ctlRowH(k,ctrl,note){
+  return '<div class="ctlr"><div class="ctlk">'+k+'</div><div class="ctlv">'+ctrl+
+    (note?'<div class="note">'+note+'</div>':'')+'</div></div>';
+}
+/* the countdown ticks every second without asking the server */
+setInterval(function(){
+  if(!CTL.on || !CTL.snap || CTL.snap.manual_left_s==null) return;
+  var l=ctlLeft(CTL.snap), t=document.querySelectorAll('.ctltile small, .ctlv .note');
+  if(!l) return;
+  Array.prototype.forEach.call(t,function(e){
+    e.textContent=e.textContent.replace(/\d{2}:\d{2}/, l);
+  });
+},1000);
 /* ================= boot ================= */
 loadSwatches();
 buildThemeGrid(); buildColourRows(); wireColourButtons(); wireSets(); renderSets();

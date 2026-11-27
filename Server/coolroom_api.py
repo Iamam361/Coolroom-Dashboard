@@ -2,8 +2,14 @@
 """
 coolroom_api.py — read-only HTTP API over the Node-RED CSV files.
 
-Serves every room listed in ROOMS below. Reads files, never writes them.
-No MQTT, no third-party packages: Python standard library only.
+Serves every room listed in ROOMS below. Reads the data files, never writes them.
+Python standard library only, no packages to install.
+
+The cool room can also be controlled (pump, valve, fan) over MQTT. Commands
+need the control password, which is checked here on the server and stored
+only as a salted hash in control.json next to this file. Set it with:
+    python3 coolroom_api.py --set-control-password
+Without control.json the controls stay switched off.
 
 Endpoints
   GET /api/rooms                                          -> room list + channel definitions
@@ -11,17 +17,23 @@ Endpoints
   GET /api/latest?room=<id>                               -> newest reading
   GET /api/readings?room=<id>&from=<ms>&to=<ms>&max=<n>   -> readings in a time range
   GET /                                                   -> index.html from this folder
+  GET  /api/control/state?room=<id>                       -> device state (no password)
+  POST /api/control/unlock   {"password": "..."}          -> {"token": ...} for 30 min
+  POST /api/control/lock     {"token": "..."}             -> ends the token early
+  POST /api/control/cmd      {"token", "cmd", "value"}    -> sends one command
 
 `room` defaults to the first room, so older clients keep working.
 
 Config via environment variables:
-  COOLROOM_DATA  folder for the cool room  (default /var/snap/node-red/common/coolroom)
+  COOLROOM2_DATA folder for the cool room  (default /var/snap/node-red/common/Cool-Room/log)
   GAS_DATA       folder for the gas sensor (default /var/snap/node-red/common/Mitr_Phol_Gas_Sensor)
   COOLROOM_PORT  port to listen on         (default 8080)
   COOLROOM_TZ    hours ahead of UTC in the CSV timestamps (default 7 = Bangkok)
+  COOLROOM_MQTT_HOST / COOLROOM_MQTT_PORT   broker (default broker.mqtt.cool:1883)
+  COOLROOM_MQTT_BASE                        topic base (default Sensor_THV_Cool_Room_V2)
 """
 
-import csv, json, os, re, sys, threading
+import csv, json, os, re, sys, threading, socket, time, secrets, hashlib, hmac, getpass, struct
 from datetime import datetime, timezone, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -30,7 +42,7 @@ PORT = int(os.environ.get("COOLROOM_PORT", "8080"))
 TZ   = timezone(timedelta(hours=float(os.environ.get("COOLROOM_TZ", "7"))))
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-COOLROOM_DIR = os.environ.get("COOLROOM_DATA", "/var/snap/node-red/common/coolroom")
+COOLROOM_DIR = os.environ.get("COOLROOM2_DATA", "/var/snap/node-red/common/Cool-Room/log")
 GAS_DIR      = os.environ.get("GAS_DATA",      "/var/snap/node-red/common/Mitr_Phol_Gas_Sensor")
 
 
@@ -50,49 +62,122 @@ ROOMS = [
         "name": "Cool room",
         "short": "Cool room",
         "dir": COOLROOM_DIR,
-        # coolroom_2026-11-09.csv
-        # anything after the date is allowed: Node-RED adds suffixes of its own
-        # (" (20.30)", "_15") whenever a flow is redeployed
+        # Node-RED flow "CoolRoom" (ESP32, topic Sensor_THV_Cool_Room_V2):
+        # one file per day, coolroom_2026-11-27.csv, Thai headers, BOM first
         "re": re.compile(r"^coolroom_(\d{4}-\d{2}-\d{2}).*\.csv$"),
+        # key = what the page uses, col = the CSV header, esp = the name in the ESP32's MQTT message
         "channels": [
-            ch("T_in",  "T_in",  "Temperature — inlet",  "°C",  1),
-            ch("H_in",  "H_in",  "Humidity — inlet",     "%RH",      1),
-            ch("V_in",  "V_in",  "Air velocity — inlet", "m/s",      2),
-            ch("T_out", "T_out", "Temperature — outlet", "°C",  1),
-            ch("H_out", "H_out", "Humidity — outlet",    "%RH",      1),
-            ch("V_out", "V_out", "Air velocity — outlet","m/s",      2),
+            ch("T_fan",   "T_หลังพัดลม",   "Temperature — after fan",        "°C", 1, esp="T_in"),
+            ch("H_fan",   "H_หลังพัดลม",   "Humidity — after fan",           "%RH", 1, esp="H_in"),
+            ch("T_pad",   "T_หลังรังผึ้ง", "Temperature — after cooling pad", "°C", 1, esp="T_out_1"),
+            ch("H_pad",   "H_หลังรังผึ้ง", "Humidity — after cooling pad",    "%RH", 1, esp="H_out_1"),
+            ch("T_comp",  "T_หลังคอม",     "Temperature — after compressor",  "°C", 1, esp="T_out_2"),
+            ch("H_comp",  "H_หลังคอม",     "Humidity — after compressor",     "%RH", 1, esp="H_out_2"),
+            ch("T_start", "T_ต้น",         "Temperature — start",             "°C", 1, esp="T_out_3"),
+            ch("H_start", "H_ต้น",         "Humidity — start",                "%RH", 1, esp="H_out_3"),
+            ch("T_mid",   "T_กลาง",        "Temperature — middle",            "°C", 1, esp="T_out_4"),
+            ch("H_mid",   "H_กลาง",        "Humidity — middle",               "%RH", 1, esp="H_out_4"),
+            ch("T_end",   "T_ปลาย",        "Temperature — end",               "°C", 1, esp="T_out_5"),
+            ch("H_end",   "H_ปลาย",        "Humidity — end",                  "%RH", 1, esp="H_out_5"),
+            ch("TS_1", "TS_1", "Surface temperature 1", "°C", 1, esp="TS_1"),
+            ch("TS_2", "TS_2", "Surface temperature 2", "°C", 1, esp="TS_2"),
+            ch("TS_3", "TS_3", "Surface temperature 3", "°C", 1, esp="TS_3"),
+            ch("TS_4", "TS_4", "Surface temperature 4", "°C", 1, esp="TS_4"),
+            ch("V_fan",   "V_หลังพัดลม", "Air velocity — after fan", "m/s", 2, esp="V_in_1"),
+            ch("V_start", "V_ต้น",       "Air velocity — start",     "m/s", 2, esp="V_in_2"),
+            ch("V_mid",   "V_กลาง",      "Air velocity — middle",    "m/s", 2, esp="V_out_1"),
+            ch("V_end",   "V_ปลาย",      "Air velocity — end",       "m/s", 2, esp="V_out_3"),
+            ch("flow",  "Flow_rate",     "Water flow rate", "",    2, esp="Flow_R"),
+            ch("volt",  "ERG_Meter_V",   "Voltage",         "V",   1, esp="ERG_V"),
+            ch("amp",   "ERG_Meter_A",   "Current",         "A",   2, esp="ERG_A"),
+            ch("watt",  "ERG_Meter_W",   "Power",           "W",   0, esp="ERG_W"),
+            ch("kwh",   "ERG_Meter_kWh", "Energy",          "kWh", 2, esp="ERG_kWh"),
+            ch("LUX_1", "LUX_1", "Light 1", "lux", 0, esp="LUX_1"),
+            ch("LUX_2", "LUX_2", "Light 2", "lux", 0, esp="LUX_2"),
+            ch("LUX_3", "LUX_3", "Light 3", "lux", 0, esp="LUX_3"),
+            ch("LUX_4", "LUX_4", "Light 4", "lux", 0, esp="LUX_4"),
+            ch("fan_speed", "Fan_Speed",   "Fan speed",   "%", 0, esp="Fan_S"),
+            ch("valve_s",   "สถานะวาล์ว",  "Water valve", "",  0, esp="Valve_S", state=True),
+            ch("float_s",   "สถานะลูกลอย", "Water level (float)", "", 0, esp="Float_V", state=True,
+               on="Water", off="No water"),
+            ch("pump_s",    "สถานะปั๊ม",   "Pump",        "",  0, esp="Pump_S", state=True),
         ],
+        # temperature and humidity measured by one sensor: a reading of exactly
+        # 0 °C together with exactly 0 %RH is a failed read, not a measurement
+        "zero_pairs": [["T_fan", "H_fan"], ["T_pad", "H_pad"], ["T_comp", "H_comp"],
+                       ["T_start", "H_start"], ["T_mid", "H_mid"], ["T_end", "H_end"]],
         "groups": [
-            {"id": "T", "title": "Temperature",  "short": "Temp", "unit": "°C", "dec": 1,
-             "icon": "i-temp", "cls": "temp", "paired": True,
-             "series": [{"k": "T_in", "label": "Inlet"}, {"k": "T_out", "label": "Outlet"}]},
-            {"id": "H", "title": "Humidity",     "short": "Hum",  "unit": "%RH", "dec": 1,
-             "icon": "i-drop", "cls": "hum", "paired": True,
-             "series": [{"k": "H_in", "label": "Inlet"}, {"k": "H_out", "label": "Outlet"}]},
-            {"id": "V", "title": "Air velocity", "short": "Vel",  "unit": "m/s", "dec": 2,
-             "icon": "i-wind", "cls": "vel", "paired": True,
-             "series": [{"k": "V_in", "label": "Inlet"}, {"k": "V_out", "label": "Outlet"}]},
+            {"id": "T", "title": "Temperature", "short": "Temp", "unit": "°C", "dec": 1,
+             "icon": "i-temp", "cls": "temp",
+             "series": [{"k": "T_fan", "label": "After fan"}, {"k": "T_pad", "label": "After pad"},
+                        {"k": "T_comp", "label": "After comp."}, {"k": "T_start", "label": "Start"},
+                        {"k": "T_mid", "label": "Middle"}, {"k": "T_end", "label": "End"}]},
+            {"id": "H", "title": "Humidity", "short": "Hum", "unit": "%RH", "dec": 1,
+             "icon": "i-drop", "cls": "hum",
+             "series": [{"k": "H_fan", "label": "After fan"}, {"k": "H_pad", "label": "After pad"},
+                        {"k": "H_comp", "label": "After comp."}, {"k": "H_start", "label": "Start"},
+                        {"k": "H_mid", "label": "Middle"}, {"k": "H_end", "label": "End"}]},
+            {"id": "V", "title": "Air velocity", "short": "Vel", "unit": "m/s", "dec": 2,
+             "icon": "i-wind", "cls": "vel",
+             "series": [{"k": "V_fan", "label": "After fan"}, {"k": "V_start", "label": "Start"},
+                        {"k": "V_mid", "label": "Middle"}, {"k": "V_end", "label": "End"}]},
+            {"id": "FLOW", "title": "Water flow rate", "short": "Flow", "unit": "", "dec": 2,
+             "icon": "i-drop", "cls": "vel", "series": [{"k": "flow", "label": "Flow"}]},
+            {"id": "PWR", "title": "Power", "short": "Power", "unit": "W", "dec": 0,
+             "icon": "i-flame", "cls": "gas1", "series": [{"k": "watt", "label": "Power"}]},
+            {"id": "KWH", "title": "Energy", "short": "Energy", "unit": "kWh", "dec": 2,
+             "icon": "i-flame", "cls": "gas1", "series": [{"k": "kwh", "label": "Energy"}]},
+            {"id": "VOLT", "title": "Voltage", "short": "Volt", "unit": "V", "dec": 1,
+             "icon": "i-flame", "cls": "gas4", "diag": True, "series": [{"k": "volt", "label": "Voltage"}]},
+            {"id": "AMP", "title": "Current", "short": "Amp", "unit": "A", "dec": 2,
+             "icon": "i-flame", "cls": "gas4", "diag": True, "series": [{"k": "amp", "label": "Current"}]},
+            {"id": "FAN", "title": "Fan speed", "short": "Fan", "unit": "%", "dec": 0,
+             "icon": "i-wind", "cls": "vel", "series": [{"k": "fan_speed", "label": "Fan speed"}]},
+            {"id": "EQ", "title": "Pump, valve and water level", "short": "Equipment", "unit": "", "dec": 0,
+             "icon": "i-sliders", "cls": "gas3", "state": True,
+             "series": [{"k": "pump_s", "label": "Pump"}, {"k": "valve_s", "label": "Valve"},
+                        {"k": "float_s", "label": "Water level"}]},
+            {"id": "TS", "title": "Surface temperature", "short": "Surface", "unit": "°C", "dec": 1,
+             "icon": "i-temp", "cls": "temp", "optional": True,
+             "series": [{"k": "TS_1", "label": "TS 1"}, {"k": "TS_2", "label": "TS 2"},
+                        {"k": "TS_3", "label": "TS 3"}, {"k": "TS_4", "label": "TS 4"}]},
+            {"id": "LUX", "title": "Light", "short": "Light", "unit": "lux", "dec": 0,
+             "icon": "i-eye", "cls": "gas5", "optional": True,
+             "series": [{"k": "LUX_1", "label": "Light 1"}, {"k": "LUX_2", "label": "Light 2"},
+                        {"k": "LUX_3", "label": "Light 3"}, {"k": "LUX_4", "label": "Light 4"}]},
         ],
-        # temperature paired with the humidity measured at the same place
         "psychro": [
-            {"id": "in",  "name": "Inlet",  "t": "T_in",  "rh": "H_in"},
-            {"id": "out", "name": "Outlet", "t": "T_out", "rh": "H_out"},
+            {"id": "fan",   "name": "After fan",        "t": "T_fan",   "rh": "H_fan"},
+            {"id": "pad",   "name": "After cooling pad","t": "T_pad",   "rh": "H_pad"},
+            {"id": "comp",  "name": "After compressor", "t": "T_comp",  "rh": "H_comp"},
+            {"id": "start", "name": "Start",            "t": "T_start", "rh": "H_start"},
+            {"id": "mid",   "name": "Middle",           "t": "T_mid",   "rh": "H_mid"},
+            {"id": "end",   "name": "End",              "t": "T_end",   "rh": "H_end"},
         ],
         "combo": {
             "axes": [
                 {"id": "y1", "title": "Temperature (\u00b0C)", "unit": "\u00b0C", "side": "left"},
-                {"id": "y2", "title": "Humidity (%RH)",         "unit": "%RH",     "side": "right"},
-                {"id": "y3", "title": "Air velocity (m/s)",     "unit": "m/s",     "side": "right"},
+                {"id": "y2", "title": "Humidity (%RH)",          "unit": "%RH",     "side": "right"},
+                {"id": "y3", "title": "Air velocity (m/s)",      "unit": "m/s",     "side": "right"},
             ],
             "series": [
-                {"k": "T_in",  "label": "Temperature \u2014 inlet",  "short": "Temp in",  "axis": "y1"},
-                {"k": "T_out", "label": "Temperature \u2014 outlet", "short": "Temp out", "axis": "y1"},
-                {"k": "H_in",  "label": "Humidity \u2014 inlet",     "short": "Hum in",   "axis": "y2"},
-                {"k": "H_out", "label": "Humidity \u2014 outlet",    "short": "Hum out",  "axis": "y2"},
-                {"k": "V_in",  "label": "Air velocity \u2014 inlet", "short": "Vel in",   "axis": "y3"},
-                {"k": "V_out", "label": "Air velocity \u2014 outlet","short": "Vel out",  "axis": "y3"},
+                {"k": "T_fan",   "label": "Temperature \u2014 after fan",  "short": "T fan",   "axis": "y1"},
+                {"k": "T_pad",   "label": "Temperature \u2014 after pad",  "short": "T pad",   "axis": "y1"},
+                {"k": "T_comp",  "label": "Temperature \u2014 after comp.","short": "T comp",  "axis": "y1"},
+                {"k": "T_start", "label": "Temperature \u2014 start",      "short": "T start", "axis": "y1"},
+                {"k": "T_mid",   "label": "Temperature \u2014 middle",     "short": "T mid",   "axis": "y1"},
+                {"k": "T_end",   "label": "Temperature \u2014 end",        "short": "T end",   "axis": "y1"},
+                {"k": "H_fan",   "label": "Humidity \u2014 after fan",     "short": "H fan",   "axis": "y2"},
+                {"k": "H_pad",   "label": "Humidity \u2014 after pad",     "short": "H pad",   "axis": "y2"},
+                {"k": "H_comp",  "label": "Humidity \u2014 after comp.",   "short": "H comp",  "axis": "y2"},
+                {"k": "H_start", "label": "Humidity \u2014 start",         "short": "H start", "axis": "y2"},
+                {"k": "H_mid",   "label": "Humidity \u2014 middle",        "short": "H mid",   "axis": "y2"},
+                {"k": "H_end",   "label": "Humidity \u2014 end",           "short": "H end",   "axis": "y2"},
+                {"k": "V_fan",   "label": "Air velocity \u2014 after fan", "short": "V fan",   "axis": "y3"},
             ],
         },
+        # live state and commands over MQTT; see the CONTROL section below
+        "control": {"base": os.environ.get("COOLROOM_MQTT_BASE", "Sensor_THV_Cool_Room_V2")},
     },
     {
         "id": "gas",
@@ -262,6 +347,9 @@ def _parse_file(path, day, room):
                             # "No device" and friends: the channel is simply absent
                             val = None
                 rec[c["key"]] = val
+            for tk, hk in room.get("zero_pairs", ()):
+                if rec.get(tk) == 0 and rec.get(hk) == 0:
+                    rec[tk] = rec[hk] = None
             if has_value:
                 rows.append(rec)
     return rows
@@ -372,12 +460,409 @@ def room_public(room):
         "name": room["name"],
         "short": room["short"],
         "available": os.path.isdir(room["dir"]),
-        "channels": [{k: v for k, v in c.items() if k != "col"} for c in room["channels"]],
+        "channels": [{k: v for k, v in c.items() if k not in ("col", "esp")} for c in room["channels"]],
+        "control": bool(room.get("control")),
         "groups": room["groups"],
         "combo": room.get("combo"),
         "position": room.get("position"),
         "psychro": room.get("psychro"),
     }
+
+
+# ==========================================================================
+# CONTROL — a small MQTT client (standard library only) for the cool room
+# ESP32, plus the password check for commands.
+# ==========================================================================
+MQTT_HOST = os.environ.get("COOLROOM_MQTT_HOST", "broker.mqtt.cool")
+MQTT_PORT = int(os.environ.get("COOLROOM_MQTT_PORT", "1883"))
+CONTROL_FILE = os.path.join(HERE, "control.json")
+CONTROL_LOG  = os.path.join(HERE, "control.log")
+TOKEN_TTL    = 30 * 60          # an unlock lasts 30 minutes, renewed by use
+ONLINE_GRACE = 150              # seconds of silence before the ESP32 counts as offline
+
+
+def _rl(n):
+    """MQTT 'remaining length' encoding."""
+    out = bytearray()
+    while True:
+        b = n % 128
+        n //= 128
+        out.append(b | (0x80 if n else 0))
+        if not n:
+            return bytes(out)
+
+
+def _str(s):
+    b = s.encode("utf-8")
+    return struct.pack("!H", len(b)) + b
+
+
+def parse_kv(payload):
+    """'a=1,b=null,mode=manual' -> {'a': 1.0, 'b': None, 'mode': 'manual'} (the ESP32's format)."""
+    out = {}
+    for part in str(payload).split(","):
+        if "=" not in part:
+            continue
+        k, v = part.split("=", 1)
+        k, v = k.strip(), v.strip()
+        if not k:
+            continue
+        if v in ("", "null"):
+            out[k] = None
+        else:
+            try:
+                out[k] = float(v)
+            except ValueError:
+                out[k] = v
+    return out
+
+
+class Mqtt:
+    """Keeps one connection to the broker, reconnecting by itself.
+
+    MQTT 3.1.1, QoS 0 out; QoS 0/1/2 accepted in. Small on purpose: it only
+    has to subscribe to a few topics and send short commands."""
+
+    def __init__(self, host, port, topics, on_message):
+        self.host, self.port, self.topics, self.on_message = host, port, topics, on_message
+        self.sock = None
+        self.wlock = threading.Lock()
+        self.connected = False
+        self.since = None
+        self.error = ""
+        self._pid = 0
+
+    def _next_pid(self):
+        self._pid = self._pid % 65535 + 1
+        return self._pid
+
+    def _write(self, data):
+        with self.wlock:
+            if not self.sock:
+                raise OSError("not connected")
+            self.sock.sendall(data)
+
+    def publish(self, topic, payload):
+        body = _str(topic) + payload.encode("utf-8")
+        try:
+            self._write(b"\x30" + _rl(len(body)) + body)
+            return True
+        except OSError as e:
+            self.error = str(e)
+            return False
+
+    def _connect(self):
+        cid = "coolroom-dash-" + secrets.token_hex(4)
+        s = socket.create_connection((self.host, self.port), timeout=10)
+        vh = _str("MQTT") + bytes([4, 0x02]) + struct.pack("!H", 60)
+        body = vh + _str(cid)
+        s.sendall(b"\x10" + _rl(len(body)) + body)
+        s.settimeout(10)
+        hdr = s.recv(4)
+        if len(hdr) < 4 or hdr[0] != 0x20 or hdr[3] != 0:
+            s.close()
+            raise OSError("broker refused the connection (%r)" % (hdr,))
+        sub = struct.pack("!H", self._next_pid()) + b"".join(_str(t) + b"\x00" for t in self.topics)
+        s.sendall(b"\x82" + _rl(len(sub)) + sub)
+        s.settimeout(1.0)
+        self.sock = s
+
+    def _packets(self, buf):
+        """Split complete packets off the front of buf. Returns (packets, rest)."""
+        out = []
+        while len(buf) >= 2:
+            mult, n, i = 1, 0, 1
+            while True:
+                if i >= len(buf):
+                    return out, buf
+                b = buf[i]
+                n += (b & 0x7F) * mult
+                mult *= 128
+                i += 1
+                if not b & 0x80:
+                    break
+                if i > 4:
+                    raise OSError("bad packet length")
+            if len(buf) < i + n:
+                return out, buf
+            out.append((buf[0], bytes(buf[i:i + n])))
+            buf = buf[i + n:]
+        return out, buf
+
+    def start(self):
+        # composition, not a Thread subclass: Thread has private names of its
+        # own (_handle in Python 3.13) that a subclass must not overwrite
+        threading.Thread(target=self.run, daemon=True, name="mqtt").start()
+
+    def _on_packet(self, first, body):
+        kind = first >> 4
+        if kind == 3:                                     # PUBLISH
+            qos = (first >> 1) & 3
+            tl = struct.unpack("!H", body[:2])[0]
+            topic = body[2:2 + tl].decode("utf-8", "replace")
+            pos = 2 + tl
+            if qos:
+                pid = body[pos:pos + 2]
+                pos += 2
+                self._write((b"\x40" if qos == 1 else b"\x50") + b"\x02" + pid)
+            payload = body[pos:].decode("utf-8", "replace")
+            try:
+                self.on_message(topic, payload)
+            except Exception as e:
+                sys.stderr.write(f"control: bad message on {topic}: {e!r}\n")
+        elif kind == 6:                                   # PUBREL -> PUBCOMP
+            self._write(b"\x70\x02" + body[:2])
+        # CONNACK, SUBACK, PINGRESP, PUBACK: nothing to do
+
+    def run(self):
+        delay = 2
+        while True:
+            try:
+                self._connect()
+                self.connected, self.since, self.error, delay = True, time.time(), "", 2
+                sys.stderr.write(f"control: connected to {self.host}:{self.port}\n")
+                buf, last_ping = b"", time.time()
+                while True:
+                    if time.time() - last_ping > 25:
+                        self._write(b"\xc0\x00")
+                        last_ping = time.time()
+                    try:
+                        chunk = self.sock.recv(4096)
+                    except socket.timeout:
+                        continue
+                    if not chunk:
+                        raise OSError("broker closed the connection")
+                    pk, buf = self._packets(buf + chunk)
+                    for first, body in pk:
+                        self._on_packet(first, body)
+            except Exception as e:
+                self.error = str(e) or e.__class__.__name__
+                if self.connected:
+                    sys.stderr.write(f"control: disconnected: {self.error}\n")
+            with self.wlock:
+                try:
+                    if self.sock:
+                        self.sock.close()
+                except OSError:
+                    pass
+                self.sock = None
+            self.connected = False
+            time.sleep(delay)
+            delay = min(delay * 2, 60)
+
+
+class Device:
+    """What the ESP32 last told us, for one room."""
+
+    # command -> allowed values; 'needs' = what must be true before it is sent
+    COMMANDS = {
+        "manual":    {"values": ("ON", "OFF"),                 "needs": "online"},
+        "keepalive": {"values": ("1",),                        "needs": "manual"},
+        "pump":      {"values": ("ON", "OFF"),                 "needs": "manual"},
+        "valve":     {"values": ("ON", "OFF"),                 "needs": "manual"},
+        "fan":       {"values": ("ON", "OFF"),                 "needs": "manual"},
+        "fan_speed": {"values": ("0", "25", "50", "75", "100"), "needs": "manual"},
+        "read":      {"values": ("1",),                        "needs": "manual"},
+    }
+
+    def __init__(self, room):
+        self.room = room
+        self.base = room["control"]["base"]
+        self.lock = threading.Lock()
+        self.status = None           # 'online' / 'offline' / None (not heard yet)
+        self.status_at = None
+        self.state = {}
+        self.state_at = None
+        self.deadline = None         # epoch seconds when manual mode times out
+        self.data = {}
+        self.data_at = None
+        self.esp_to_key = {c["esp"]: c["key"] for c in room["channels"] if c.get("esp")}
+        self.mqtt = Mqtt(MQTT_HOST, MQTT_PORT,
+                         [self.base, self.base + "/state", self.base + "/status"],
+                         self.on_message)
+
+    def on_message(self, topic, payload):
+        now = time.time()
+        with self.lock:
+            if topic == self.base + "/status":
+                self.status = payload.strip().lower()
+                self.status_at = now
+            elif topic == self.base + "/state":
+                st = parse_kv(payload)
+                self.state, self.state_at = st, now
+                left = st.get("manual_left_s")
+                self.deadline = now + left if (st.get("mode") == "manual" and isinstance(left, float)) else None
+            elif topic == self.base:
+                d = parse_kv(payload)
+                self.data = {self.esp_to_key[k]: v for k, v in d.items() if k in self.esp_to_key}
+                self.data_at = now
+
+    def online(self):
+        """Believe the ESP32's own status message; without one, judge by how recently it spoke."""
+        now = time.time()
+        heard = max([t for t in (self.state_at, self.data_at) if t] or [0])
+        if self.status == "offline" and (not heard or heard <= (self.status_at or 0)):
+            return False
+        if self.status == "online":
+            return True
+        return bool(heard) and now - heard < ONLINE_GRACE
+
+    def snapshot(self):
+        now = time.time()
+        with self.lock:
+            st = dict(self.state)
+            online = self.online()
+            num = lambda k: int(st[k]) if isinstance(st.get(k), float) else None
+            left = max(0, int(round(self.deadline - now))) if self.deadline else None
+            return {
+                "broker": {"connected": self.mqtt.connected, "host": MQTT_HOST,
+                           "error": "" if self.mqtt.connected else self.mqtt.error},
+                "online": online,
+                "status_said": self.status,
+                "mode": st.get("mode") if isinstance(st.get("mode"), str) else None,
+                "manual_left_s": left if online else None,
+                "pump": num("pump"), "valve": num("valve"), "fan": num("fan"),
+                "fan_speed": num("fan_speed"), "float": num("float"),
+                "state_age_s": round(now - self.state_at, 1) if self.state_at else None,
+                "data_age_s": round(now - self.data_at, 1) if self.data_at else None,
+                "data": dict(self.data),
+            }
+
+    def send(self, cmd, value):
+        spec = self.COMMANDS.get(cmd)
+        if not spec:
+            return 400, "unknown command"
+        value = str(value).strip().upper() if cmd in ("manual", "pump", "valve", "fan") else str(value).strip()
+        if value not in spec["values"]:
+            return 400, "value not allowed for " + cmd
+        snap = self.snapshot()
+        if not snap["broker"]["connected"]:
+            return 503, "the dashboard is not connected to the MQTT broker"
+        if not snap["online"]:
+            return 409, "the ESP32 is offline"
+        if spec["needs"] == "manual" and snap["mode"] != "manual":
+            return 409, "switch to Manual mode first"
+        if not self.mqtt.publish(self.base + "/cmd/" + cmd, value):
+            return 503, "could not send to the broker"
+        return 200, "sent"
+
+
+DEVICES = {}           # room id -> Device
+
+
+class Guard:
+    """Control password, unlock tokens, and limits on guessing.
+
+    Per address: 5 wrong passwords -> locked out for 15 minutes.
+    Everyone together: 20 wrong passwords in an hour -> unlocking is
+    switched off for an hour. A short password survives far longer this way."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.tokens = {}            # token -> expiry
+        self.fails = {}             # ip -> [timestamps]
+        self.all_fails = []
+        self.global_until = 0
+
+    @staticmethod
+    def stored():
+        try:
+            with open(CONTROL_FILE, encoding="utf-8") as fh:
+                d = json.load(fh)
+            return d if d.get("hash") and d.get("salt") else None
+        except (OSError, ValueError):
+            return None
+
+    @staticmethod
+    def make(password):
+        salt = secrets.token_bytes(16)
+        it = 200_000
+        h = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, it)
+        return {"algo": "pbkdf2-sha256", "iter": it, "salt": salt.hex(), "hash": h.hex()}
+
+    def check(self, password):
+        d = self.stored()
+        if not d:
+            return False
+        h = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"),
+                                bytes.fromhex(d["salt"]), int(d["iter"]))
+        return hmac.compare_digest(h.hex(), d["hash"])
+
+    def unlock(self, ip, password):
+        now = time.time()
+        with self.lock:
+            if now < self.global_until:
+                return 429, "too many wrong passwords recently — try again in %d min" % \
+                    (int((self.global_until - now) / 60) + 1), None
+            mine = [t for t in self.fails.get(ip, []) if now - t < 900]
+            self.fails[ip] = mine
+            if len(mine) >= 5:
+                return 429, "too many wrong passwords — try again in %d min" % \
+                    (int((900 - (now - mine[0])) / 60) + 1), None
+        if not self.stored():
+            return 503, "no control password is set on the server", None
+        ok = self.check(password or "")
+        with self.lock:
+            if not ok:
+                self.fails.setdefault(ip, []).append(now)
+                self.all_fails = [t for t in self.all_fails if now - t < 3600] + [now]
+                if len(self.all_fails) >= 20:
+                    self.global_until = now + 3600
+                left = 5 - len(self.fails[ip])
+                return 401, "wrong password" + (" (%d tries left)" % left if left > 0 else ""), None
+            self.fails.pop(ip, None)
+            tok = secrets.token_urlsafe(24)
+            self.tokens = {t: e for t, e in self.tokens.items() if e > now}
+            self.tokens[tok] = now + TOKEN_TTL
+            return 200, "unlocked", tok
+
+    def valid(self, token):
+        now = time.time()
+        with self.lock:
+            exp = self.tokens.get(token or "")
+            if not exp or exp < now:
+                self.tokens.pop(token or "", None)
+                return False
+            self.tokens[token] = now + TOKEN_TTL       # sliding: active use keeps it open
+            return True
+
+    def drop(self, token):
+        with self.lock:
+            self.tokens.pop(token or "", None)
+
+
+GUARD = Guard()
+
+
+def control_log(ip, room, cmd, value, result):
+    line = "%s  %-15s  %s  %s=%s  %s\n" % (
+        datetime.now(TZ).strftime("%Y-%m-%d %H:%M:%S"), ip, room, cmd, value, result)
+    sys.stderr.write("control: " + line)
+    try:
+        with open(CONTROL_LOG, "a", encoding="utf-8") as fh:
+            fh.write(line)
+    except OSError:
+        pass
+
+
+def set_password_cli():
+    print("Set the control password for the dashboard (pump, valve, fan).")
+    p1 = getpass.getpass("New control password: ")
+    p2 = getpass.getpass("Type it again: ")
+    if not p1:
+        print("Empty password — nothing changed."); return 1
+    if p1 != p2:
+        print("The two entries differ — nothing changed."); return 1
+    with open(CONTROL_FILE, "w", encoding="utf-8") as fh:
+        json.dump(Guard.make(p1), fh)
+    os.chmod(CONTROL_FILE, 0o600)
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        # run with sudo: hand the file to whoever owns this folder (the service user)
+        st = os.stat(HERE)
+        os.chown(CONTROL_FILE, st.st_uid, st.st_gid)
+    print("Saved to", CONTROL_FILE, "— restart the service to be sure it is used:")
+    print("  sudo systemctl restart coolroom")
+    return 0
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -443,6 +928,17 @@ class Handler(BaseHTTPRequestHandler):
                     "readings": rows, "server_time": now,
                 })
 
+            if path == "/api/control/state":
+                room = pick_room(q)
+                dev = DEVICES.get(room["id"])
+                if not dev:
+                    return self._json({"room": room["id"], "available": False})
+                out = dev.snapshot()
+                out.update({"room": room["id"], "available": True,
+                            "password_set": bool(Guard.stored()),
+                            "commands": {k: list(v["values"]) for k, v in Device.COMMANDS.items()}})
+                return self._json(out)
+
             if path in ("/", "/index.html"):
                 f = os.path.join(HERE, "index.html")
                 if not os.path.exists(f):
@@ -459,11 +955,65 @@ class Handler(BaseHTTPRequestHandler):
 
     do_HEAD = do_GET
 
+    def _ip(self):
+        return self.client_address[0]
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        path = u.path
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > 4096:
+                return self._json({"ok": False, "error": "request too large"}, 413)
+            try:
+                body = json.loads(self.rfile.read(n) or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError
+            except ValueError:
+                return self._json({"ok": False, "error": "send JSON"}, 400)
+            # a page on another site cannot set this header without asking first,
+            # and this server never says yes to that question
+            if self.headers.get("X-Requested-With") != "coolroom":
+                return self._json({"ok": False, "error": "missing header"}, 403)
+
+            if path == "/api/control/unlock":
+                code, msg, tok = GUARD.unlock(self._ip(), str(body.get("password") or ""))
+                control_log(self._ip(), "-", "unlock", "", msg)
+                out = {"ok": code == 200, "message": msg}
+                if tok:
+                    out.update({"token": tok, "ttl_s": TOKEN_TTL})
+                return self._json(out, code)
+
+            if path == "/api/control/lock":
+                GUARD.drop(str(body.get("token") or ""))
+                return self._json({"ok": True})
+
+            if path == "/api/control/cmd":
+                room = BY_ID.get(str(body.get("room") or ""))
+                dev = DEVICES.get(room["id"]) if room else None
+                if not dev:
+                    return self._json({"ok": False, "error": "this room has no controls"}, 404)
+                if not GUARD.valid(str(body.get("token") or "")):
+                    return self._json({"ok": False, "error": "locked \u2014 enter the control password",
+                                       "locked": True}, 401)
+                cmd, val = str(body.get("cmd") or ""), body.get("value")
+                code, msg = dev.send(cmd, val)
+                control_log(self._ip(), room["id"], cmd, val, msg)
+                return self._json({"ok": code == 200, "message": msg} if code == 200
+                                  else {"ok": False, "error": msg}, code)
+
+            return self._json({"ok": False, "error": "not found"}, 404)
+        except Exception as e:
+            sys.stderr.write(f"error handling POST {path}: {e!r}\n")
+            return self._json({"ok": False, "error": "internal error"}, 500)
+
     def log_message(self, fmt, *args):
         sys.stderr.write("%s %s\n" % (self.log_date_time_string(), fmt % args))
 
 
 def main():
+    if "--set-control-password" in sys.argv:
+        sys.exit(set_password_cli())
     live = [r for r in ROOMS if os.path.isdir(r["dir"])]
     if not live:
         sys.stderr.write("none of the data folders exist:\n" +
@@ -476,6 +1026,12 @@ def main():
                   f"{' (' + d[0] + ' to ' + d[-1] + ')' if d else ''}", flush=True)
         else:
             print(f"  {r['id']:9s} {r['dir']}  MISSING - room hidden", flush=True)
+    for r in ROOMS:
+        if r.get("control") and os.path.isdir(r["dir"]):
+            DEVICES[r["id"]] = Device(r)
+            DEVICES[r["id"]].mqtt.start()
+            print(f"  {r['id']:9s} control via {MQTT_HOST}:{MQTT_PORT} {r['control']['base']}"
+                  f"  password {'set' if Guard.stored() else 'NOT SET - controls off'}", flush=True)
     print(f"rooms api listening on port {PORT}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
 
