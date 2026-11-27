@@ -21,6 +21,8 @@ Endpoints
   POST /api/control/unlock   {"password": "..."}          -> {"token": ...} for 30 min
   POST /api/control/lock     {"token": "..."}             -> ends the token early
   POST /api/control/cmd      {"token", "cmd", "value"}    -> sends one command
+  GET  /api/control/auto?room=<id>                        -> the ESP32's Auto settings
+  POST /api/control/auto     {"token", "cfg"}             -> checks them, sends them to the ESP32
 
 `room` defaults to the first room, so older clients keep working.
 
@@ -477,6 +479,7 @@ MQTT_HOST = os.environ.get("COOLROOM_MQTT_HOST", "broker.mqtt.cool")
 MQTT_PORT = int(os.environ.get("COOLROOM_MQTT_PORT", "1883"))
 CONTROL_FILE = os.path.join(HERE, "control.json")
 CONTROL_LOG  = os.path.join(HERE, "control.log")
+AUTO_CACHE   = os.path.join(HERE, "auto_settings.json")   # last settings the ESP32 reported
 TOKEN_TTL    = 30 * 60          # an unlock lasts 30 minutes, renewed by use
 ONLINE_GRACE = 150              # seconds of silence before the ESP32 counts as offline
 
@@ -651,6 +654,73 @@ class Mqtt:
             delay = min(delay * 2, 60)
 
 
+AUTO_VARS = ("T_fan", "H_fan", "T_hc", "H_hc")      # as the ESP32 names them (hc = cooling pad)
+AUTO_OPS = ("<", "<=", ">", ">=")
+
+
+def clean_auto(c):
+    """The Auto settings, checked and rebuilt field by field.
+
+    Only the fields the ESP32 knows are passed on, each inside a sensible
+    range, so nothing odd typed in a browser can reach the board.
+    Returns (settings, None) or (None, reason)."""
+    def num(v, lo, hi, whole=False):
+        try:
+            x = float(v)
+        except (TypeError, ValueError):
+            raise ValueError("a number is missing or not a number")
+        if x != x or x in (float("inf"), float("-inf")):
+            raise ValueError("a number is not valid")
+        x = max(lo, min(hi, x))
+        if whole:
+            return int(round(x))
+        x = round(x, 3)
+        return int(x) if x == int(x) else x
+
+    def conds(block, name):
+        if not isinstance(block, dict):
+            raise ValueError(name + " conditions are missing")
+        lst = block.get("c") or []
+        if not isinstance(lst, list) or len(lst) > 6:
+            raise ValueError(name + ": at most 6 conditions")
+        out = []
+        for x in lst:
+            if not isinstance(x, dict):
+                raise ValueError(name + ": a condition is not valid")
+            a, op, b = x.get("a"), x.get("op"), x.get("b")
+            if a not in AUTO_VARS or op not in AUTO_OPS or b not in AUTO_VARS + ("const",):
+                raise ValueError(name + ": a condition uses an unknown value or comparison")
+            out.append({"en": bool(x.get("en")), "a": a, "op": op, "b": b, "k": num(x.get("k", 0), -1000, 1000)})
+        return {"logic": "or" if block.get("logic") == "or" else "and", "c": out}
+
+    try:
+        if not isinstance(c, dict):
+            raise ValueError("settings are missing")
+        steps = c.get("steps") or []
+        if not isinstance(steps, list) or not 1 <= len(steps) <= 8:
+            raise ValueError("fan stages: between 1 and 8")
+        st = [{"en": bool(x.get("en")), "s": num(x.get("s", 0), 0, 100, True),
+               "hold": num(x.get("hold", 1), 1, 600, True)} for x in steps if isinstance(x, dict)]
+        if len(st) != len(steps) or not any(x["en"] for x in st):
+            raise ValueError("at least one fan stage must be switched on")
+        stall = c.get("stall") or {}
+        out = {
+            "auto_on": bool(c.get("auto_on")),
+            "manual_timeout_min": num(c.get("manual_timeout_min", 10), 1, 1440, True),
+            "cooldown_min": num(c.get("cooldown_min", 5), 0, 1440, True),
+            "max_run_min": num(c.get("max_run_min", 0), 0, 1440, True),
+            "stop_fan_off": bool(c.get("stop_fan_off")),
+            "start": conds(c.get("start"), "Start"),
+            "stop": conds(c.get("stop"), "Stop"),
+            "stall": {"en": bool(stall.get("en")), "dt": num(stall.get("dt", 0.5), 0, 50),
+                      "chg": num(stall.get("chg", 0.2), 0, 50), "n": num(stall.get("n", 3), 1, 100, True)},
+            "steps": st,
+        }
+        return out, None
+    except ValueError as e:
+        return None, str(e)
+
+
 class Device:
     """What the ESP32 last told us, for one room."""
 
@@ -676,9 +746,20 @@ class Device:
         self.deadline = None         # epoch seconds when manual mode times out
         self.data = {}
         self.data_at = None
+        self.cfg, self.cfg_at, self.cfg_from = None, None, None
+        self.ack, self.ack_at = None, None
+        self.cfg_sent_at = None
+        try:
+            with open(AUTO_CACHE, encoding="utf-8") as fh:
+                c = json.load(fh)
+            if isinstance(c.get("cfg"), dict):
+                self.cfg, self.cfg_at, self.cfg_from = c["cfg"], c.get("at"), "saved copy"
+        except (OSError, ValueError):
+            pass
         self.esp_to_key = {c["esp"]: c["key"] for c in room["channels"] if c.get("esp")}
         self.mqtt = Mqtt(MQTT_HOST, MQTT_PORT,
-                         [self.base, self.base + "/state", self.base + "/status"],
+                         [self.base, self.base + "/state", self.base + "/status",
+                          self.base + "/cfg", self.base + "/cfg/ack"],
                          self.on_message)
 
     def on_message(self, topic, payload):
@@ -692,6 +773,20 @@ class Device:
                 self.state, self.state_at = st, now
                 left = st.get("manual_left_s")
                 self.deadline = now + left if (st.get("mode") == "manual" and isinstance(left, float)) else None
+            elif topic == self.base + "/cfg":
+                try:
+                    c = json.loads(payload)
+                except ValueError:
+                    c = None
+                if isinstance(c, dict) and c.get("start") and c.get("stop") and c.get("steps"):
+                    self.cfg, self.cfg_at, self.cfg_from = c, now, "esp32"
+                    try:
+                        with open(AUTO_CACHE, "w", encoding="utf-8") as fh:
+                            json.dump({"cfg": c, "at": now}, fh)
+                    except OSError:
+                        pass
+            elif topic == self.base + "/cfg/ack":
+                self.ack, self.ack_at = payload.strip(), now
             elif topic == self.base:
                 d = parse_kv(payload)
                 self.data = {self.esp_to_key[k]: v for k, v in d.items() if k in self.esp_to_key}
@@ -727,6 +822,34 @@ class Device:
                 "data_age_s": round(now - self.data_at, 1) if self.data_at else None,
                 "data": dict(self.data),
             }
+
+    def auto_snapshot(self):
+        now = time.time()
+        with self.lock:
+            return {
+                "cfg": self.cfg,
+                "cfg_from": self.cfg_from,
+                "cfg_age_s": round(now - self.cfg_at, 1) if self.cfg_at else None,
+                "ack": self.ack,
+                "ack_age_s": round(now - self.ack_at, 1) if self.ack_at else None,
+                "sent_age_s": round(now - self.cfg_sent_at, 1) if self.cfg_sent_at else None,
+                "online": self.online(),
+                "connected": self.mqtt.connected,
+            }
+
+    def send_auto(self, cfg):
+        clean, err = clean_auto(cfg)
+        if err:
+            return 400, err
+        if not self.mqtt.connected:
+            return 503, "the dashboard is not connected to the MQTT broker"
+        if not self.online():
+            return 409, "the ESP32 is offline"
+        if not self.mqtt.publish(self.base + "/cfg/set", json.dumps(clean, separators=(",", ":"))):
+            return 503, "could not send to the broker"
+        with self.lock:
+            self.cfg_sent_at = time.time()
+        return 200, "sent"
 
     def send(self, cmd, value):
         spec = self.COMMANDS.get(cmd)
@@ -928,6 +1051,15 @@ class Handler(BaseHTTPRequestHandler):
                     "readings": rows, "server_time": now,
                 })
 
+            if path == "/api/control/auto":
+                room = pick_room(q)
+                dev = DEVICES.get(room["id"])
+                if not dev:
+                    return self._json({"room": room["id"], "available": False})
+                out = dev.auto_snapshot()
+                out.update({"room": room["id"], "available": True})
+                return self._json(out)
+
             if path == "/api/control/state":
                 room = pick_room(q)
                 dev = DEVICES.get(room["id"])
@@ -963,7 +1095,7 @@ class Handler(BaseHTTPRequestHandler):
         path = u.path
         try:
             n = int(self.headers.get("Content-Length") or 0)
-            if n > 4096:
+            if n > 16384:
                 return self._json({"ok": False, "error": "request too large"}, 413)
             try:
                 body = json.loads(self.rfile.read(n) or b"{}")
@@ -987,6 +1119,19 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/control/lock":
                 GUARD.drop(str(body.get("token") or ""))
                 return self._json({"ok": True})
+
+            if path == "/api/control/auto":
+                room = BY_ID.get(str(body.get("room") or ""))
+                dev = DEVICES.get(room["id"]) if room else None
+                if not dev:
+                    return self._json({"ok": False, "error": "this room has no controls"}, 404)
+                if not GUARD.valid(str(body.get("token") or "")):
+                    return self._json({"ok": False, "error": "locked \u2014 enter the control password",
+                                       "locked": True}, 401)
+                code, msg = dev.send_auto(body.get("cfg"))
+                control_log(self._ip(), room["id"], "auto-settings", "", msg)
+                return self._json({"ok": code == 200, "message": msg} if code == 200
+                                  else {"ok": False, "error": msg}, code)
 
             if path == "/api/control/cmd":
                 room = BY_ID.get(str(body.get("room") or ""))

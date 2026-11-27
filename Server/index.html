@@ -294,6 +294,24 @@ code{font-family:ui-monospace,'SF Mono',Menlo,monospace;font-size:calc(11.5px*va
 .ctlpre{background:var(--panel2);border:1px solid var(--line);border-radius:var(--r-sm);padding:9px 11px;margin:8px 0 0;font-size:12px;white-space:pre-wrap}
 .pill.good{color:var(--ok)} .pill.warn{color:var(--warn)} .pill.bad{color:var(--err)}
 @media(max-width:760px){ .ctlr{grid-template-columns:1fr;gap:6px} }
+.autoinfo{font-size:calc(12.5px*var(--fsk));font-weight:600;color:var(--tx2);margin:0 0 10px}
+.autoinfo.ok{color:var(--ok)} .autoinfo.warn{color:var(--warn)} .autoinfo.err{color:var(--err)}
+.autosec{border-top:1px solid var(--line);padding:10px 0 12px}
+.autosec h4{margin:4px 0 10px;font-size:calc(13.5px*var(--fsk));font-weight:800}
+.autorow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:7px 0;font-size:calc(13px*var(--fsk))}
+.autohead{margin-bottom:12px}
+.autocond{padding:6px 8px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel2)}
+.autocond.off{opacity:.55}
+.autorow select{width:auto;min-width:0;padding:6px 8px}
+.autonum{padding:6px 8px;text-align:right}
+.autock{width:18px;height:18px;accent-color:var(--accent);cursor:pointer;flex:none}
+.autou{color:var(--tx3);font-size:.9em}
+.autoic{display:inline-flex;gap:4px;margin-left:auto}
+.autoic button{border:1px solid var(--line2);background:transparent;color:var(--tx2);border-radius:var(--r-sm);padding:3px 9px;cursor:pointer;font:inherit}
+.autoic button:hover{background:var(--hover)}
+.autoic button.del{color:var(--err);border-color:color-mix(in srgb,var(--err) 50%,var(--line))}
+.autosub{margin-top:12px}
+.autoact{border-top:1px solid var(--line);padding-top:12px;margin-top:4px}
 .alcard.wide{grid-column:span 2}
 .alcard .top b small{font-weight:600;color:var(--tx3);margin-left:4px}
 .alparts{display:flex;flex-direction:column;gap:5px}
@@ -5191,6 +5209,7 @@ async function ctlPoll(){
   try{
     CTL.snap=await getJSON('/api/control/state');
     CTL.at=Date.now(); CTL.err='';
+    try{ autoTake(await getJSON('/api/control/auto')); }catch(e){}
   }catch(e){ CTL.err=e.message; }
   ctlCheckPending();
   ctlRender();
@@ -5297,6 +5316,8 @@ function ctlSkeleton(host){
     '<div class="card pad ctlcard"><div class="sect">Status now</div><div id="ctlS"></div></div>'+
     '<div class="card pad ctlcard"><div class="sect">Control password</div><div id="ctlL"></div><div class="ctlmsg" id="ctlMsg"></div></div>'+
     '<div class="card pad ctlcard"><div class="sect">Manual control</div><div id="ctlC"></div></div>'+
+    '<div class="card pad ctlcard" id="autoCard"><div class="sect">Auto mode settings</div>'+
+      '<div class="autoinfo" id="autoInfo"></div><div id="autoBox"></div></div>'+
     '<div class="card pad ctlcard"><div class="sect">Live values from the ESP32</div><div id="ctlV"></div></div>';
 }
 function ctlNotice(host,t){
@@ -5379,7 +5400,7 @@ function ctlRender(){
         [0,25,50,75,100].map(function(x){ return {v:String(x),t:x+'%'}; }), canDev,'Fan speed'))+
      ctlRowH('Sensors', '<button class="btn sm" type="button" data-c="read" data-v="1" data-l="Read sensors now"'+dis(canDev)+'>Read sensors now</button>',
         'Asks the ESP32 for a fresh reading.')+
-     '</div><div class="note" style="margin-top:12px">The Auto settings (start and stop conditions) are still edited in Node-RED.</div>',
+     '</div>',
     function(e){
       Array.prototype.forEach.call(e.querySelectorAll('[data-c]'),function(b){
         b.onclick=function(){
@@ -5388,6 +5409,9 @@ function ctlRender(){
         };
       });
     });
+
+  autoButtons();
+  if($('autoBox') && !$('autoBox').dataset.drawn) autoDraw();
 
   /* live values */
   var live=s.data||{}, keys=DEFS.filter(function(d){ return live[d.k]!=null; });
@@ -5414,6 +5438,212 @@ setInterval(function(){
     e.textContent=e.textContent.replace(/\d{2}:\d{2}/, l);
   });
 },1000);
+
+/* ================================================================
+   Auto mode settings — the rules the ESP32 follows by itself.
+   The ESP32 reports them on <base>/cfg; a save goes to <base>/cfg/set
+   and the ESP32 answers on <base>/cfg/ack ("ok…" or a reason).
+   The editor is drawn once and only redrawn when rows are added, moved or
+   removed, so nothing typed is lost while the page refreshes the status.
+   ================================================================ */
+var AUTO={remote:null, draft:null, dirty:false, from:null, age:null,
+          sending:false, sentAt:0, info:'', cls:'', changedRemote:false};
+var AUTO_VARS=[['T_fan','T after fan'],['H_fan','H after fan'],
+               ['T_hc','T after cooling pad'],['H_hc','H after cooling pad']];
+var AUTO_OPS=[['<','less than (<)'],['<=','at most (≤)'],['>','more than (>)'],['>=','at least (≥)']];
+
+function autoClone(o){ return JSON.parse(JSON.stringify(o)); }
+function autoTake(a){
+  if(!a || !a.available) return;
+  AUTO.from=a.cfg_from; AUTO.age=a.cfg_age_s;
+  if(a.cfg){
+    var changed=JSON.stringify(a.cfg)!==JSON.stringify(AUTO.remote);
+    if(changed){
+      AUTO.remote=autoClone(a.cfg);
+      if(!AUTO.dirty){ AUTO.draft=autoClone(a.cfg); autoDraw(); }
+      else AUTO.changedRemote=true;
+    }
+  }
+  /* did the ESP32 answer the save? its answer must be newer than the save */
+  if(AUTO.sending){
+    var since=(Date.now()-AUTO.sentAt)/1000;
+    if(a.ack!=null && a.ack_age_s!=null && a.ack_age_s < since+0.5){
+      AUTO.sending=false;
+      if(String(a.ack).toLowerCase().indexOf('ok')===0){
+        AUTO.dirty=false; AUTO.changedRemote=false;
+        autoSay('Saved — the ESP32 accepted the settings ('+a.ack+').','ok');
+        if(AUTO.remote){ AUTO.draft=autoClone(AUTO.remote); autoDraw(); }
+      }else autoSay('The ESP32 refused the settings: '+a.ack,'err');
+    }else if(since>10){
+      AUTO.sending=false;
+      autoSay('No answer from the ESP32 within 10 seconds. It may be offline; check before saving again.','err');
+    }
+  }
+  autoInfoLine();
+}
+function autoSay(t,cls){ AUTO.info=t; AUTO.cls=cls||''; autoInfoLine(); }
+function autoInfoLine(){
+  var e=$('autoInfo'); if(!e) return;
+  var t=AUTO.info, c=AUTO.cls;
+  if(!t){
+    if(!AUTO.remote){ t='Waiting for the ESP32 to send its Auto settings. It sends them when it starts and after every save.'; c=''; }
+    else if(AUTO.dirty){ t='You have changes that are not saved yet.'; c='warn'; }
+    else if(AUTO.from==='saved copy'){ t='Showing the last settings the ESP32 reported ('+ctlAge(AUTO.age)+'). They may have changed since.'; c=''; }
+    else { t='These are the settings on the ESP32 now.'; c=''; }
+  }
+  if(AUTO.changedRemote && AUTO.dirty) t+=' The settings on the ESP32 changed while you were editing — press Discard to load them.';
+  e.textContent=t; e.className='autoinfo '+c;
+}
+function autoCan(){
+  var s=CTL.snap;
+  return !!(s && s.password_set && s.broker && s.broker.connected && s.online && ctlTok());
+}
+function autoButtons(){
+  var sv=$('autoSave'), dc=$('autoDiscard'), why=$('autoWhy');
+  var s=CTL.snap, msg='';
+  if(!ctlTok()) msg='Unlock with the control password to save.';
+  else if(s && !s.online) msg='The ESP32 is offline — settings cannot be sent.';
+  if(sv) sv.disabled=!autoCan() || AUTO.sending || !AUTO.dirty;
+  if(dc) dc.disabled=!AUTO.dirty || AUTO.sending;
+  if(why) why.textContent=msg;
+}
+function autoOpt(list,val){
+  return list.map(function(o){ return '<option value="'+o[0]+'"'+(o[0]===val?' selected':'')+'>'+o[1]+'</option>'; }).join('');
+}
+function autoNum(path,val,step,min,max,w){
+  return '<input type="number" class="autonum" data-p="'+path+'" value="'+(val==null?'':val)+'" step="'+step+'"'+
+    (min!=null?' min="'+min+'"':'')+(max!=null?' max="'+max+'"':'')+(w?' style="width:'+w+'px"':'')+'>';
+}
+function autoChk(path,val,title){
+  return '<input type="checkbox" class="autock" data-p="'+path+'"'+(val?' checked':'')+(title?' title="'+title+'"':'')+'>';
+}
+function autoConds(kind,block,maxN){
+  var h='<div class="autorow"><span>Combine conditions:</span><select data-p="'+kind+'.logic">'+
+    autoOpt([['and','all must be true (AND)'],['or','any one is enough (OR)']],block.logic)+'</select></div>';
+  (block.c||[]).forEach(function(c,i){
+    var P=kind+'.c.'+i;
+    h+='<div class="autorow autocond'+(c.en?'':' off')+'">'+autoChk(P+'.en',c.en,'Use this condition')+
+      '<select data-p="'+P+'.a">'+autoOpt(AUTO_VARS,c.a)+'</select>'+
+      '<select data-p="'+P+'.op">'+autoOpt(AUTO_OPS,c.op)+'</select>'+
+      '<select data-p="'+P+'.b" data-redraw="1">'+autoOpt(AUTO_VARS.concat([['const','a fixed value']]),c.b)+'</select>'+
+      '<span>'+(c.b==='const'?'of':'+')+'</span>'+autoNum(P+'.k',c.k,'0.1',null,null,80)+
+      '<span class="autou">'+(c.b==='const'?'':'margin')+'</span>'+
+      '<span class="autoic"><button type="button" data-act="up" data-l="'+kind+'.c" data-i="'+i+'" title="Move up">↑</button>'+
+      '<button type="button" data-act="down" data-l="'+kind+'.c" data-i="'+i+'" title="Move down">↓</button>'+
+      '<button type="button" class="del" data-act="del" data-l="'+kind+'.c" data-i="'+i+'" title="Remove">✕</button></span></div>';
+  });
+  h+='<button type="button" class="btn sm" data-act="add" data-l="'+kind+'.c"'+((block.c||[]).length>=maxN?' disabled':'')+'>+ Add condition</button>';
+  return h;
+}
+function autoDraw(){
+  var box=$('autoBox'); if(!box) return;
+  box.dataset.drawn='1';
+  var c=AUTO.draft;
+  if(!c){ box.innerHTML=''; autoInfoLine(); return; }
+  var h='<div class="autorow autohead">'+autoChk('auto_on',c.auto_on)+'<b>Auto mode switched on</b>'+
+    '<span class="note">When off, the ESP32 does nothing by itself.</span></div>';
+  h+='<div class="autosec"><h4>1 · Start — turn on water and fan when</h4>'+autoConds('start',c.start,6)+'</div>';
+  h+='<div class="autosec"><h4>2 · Stop — turn off the water when</h4>'+autoConds('stop',c.stop,6)+
+    '<div class="autorow autosub">'+autoChk('stall.en',c.stall&&c.stall.en,'Use this rule')+
+    '<span>Also stop when the temperature stops changing: T after fan and T after cooling pad within</span>'+
+    autoNum('stall.dt',c.stall&&c.stall.dt,'0.1',0,50,70)+'<span>°C, and each changes by no more than</span>'+
+    autoNum('stall.chg',c.stall&&c.stall.chg,'0.1',0,50,70)+'<span>°C per cycle, for</span>'+
+    autoNum('stall.n',c.stall&&c.stall.n,'1',1,100,60)+'<span>cycles in a row</span></div></div>';
+  h+='<div class="autosec"><h4>3 · Fan stages — one after another, the last one holds until it stops</h4>';
+  (c.steps||[]).forEach(function(st,i){
+    var P='steps.'+i;
+    h+='<div class="autorow autocond'+(st.en?'':' off')+'">'+autoChk(P+'.en',st.en,'Use this stage')+
+      '<b>Stage '+(i+1)+'</b><span>fan</span>'+autoNum(P+'.s',st.s,'5',0,100,70)+'<span>% for</span>'+
+      autoNum(P+'.hold',st.hold,'1',1,600,70)+'<span>cycles (1 cycle = 1 minute)</span>'+
+      '<span class="autoic"><button type="button" data-act="up" data-l="steps" data-i="'+i+'" title="Move up">↑</button>'+
+      '<button type="button" data-act="down" data-l="steps" data-i="'+i+'" title="Move down">↓</button>'+
+      '<button type="button" class="del" data-act="del" data-l="steps" data-i="'+i+'" title="Remove">✕</button></span></div>';
+  });
+  h+='<button type="button" class="btn sm" data-act="add" data-l="steps"'+((c.steps||[]).length>=8?' disabled':'')+'>+ Add stage</button>'+
+    '<div class="note" style="margin-top:8px">A stage at 0% runs the water only, to wet the cooling pad first. '+
+    'The water source is chosen by the float: water in the tank → pump, no water → valve, never both.</div></div>';
+  h+='<div class="autosec"><h4>4 · General</h4>'+
+    '<div class="autorow"><span>Rest before a new cycle after stopping</span>'+autoNum('cooldown_min',c.cooldown_min,'1',0,1440,80)+'<span>min</span></div>'+
+    '<div class="autorow"><span>Longest run per cycle</span>'+autoNum('max_run_min',c.max_run_min,'1',0,1440,80)+'<span>min (0 = no limit)</span></div>'+
+    '<div class="autorow"><span>Back to Auto after no Manual command for</span>'+autoNum('manual_timeout_min',c.manual_timeout_min,'1',1,1440,80)+'<span>min</span></div>'+
+    '<div class="autorow">'+autoChk('stop_fan_off',c.stop_fan_off)+'<span>Also turn the fan off when it stops</span></div></div>';
+  h+='<div class="autorow autoact"><button type="button" class="btn sm pri" id="autoSave">Save and send to ESP32</button>'+
+    '<button type="button" class="btn sm" id="autoDiscard">Discard changes</button><span class="note" id="autoWhy"></span></div>';
+  box.innerHTML=h;
+  autoWire(box);
+  autoButtons(); autoInfoLine();
+}
+function autoGet(path){
+  return path.split('.').reduce(function(o,k){ return o==null?o:o[/^\d+$/.test(k)?+k:k]; },AUTO.draft);
+}
+function autoSet(path,val){
+  var ks=path.split('.'), o=AUTO.draft;
+  for(var i=0;i<ks.length-1;i++){
+    var k=/^\d+$/.test(ks[i])?+ks[i]:ks[i];
+    if(o[k]==null) o[k]={};
+    o=o[k];
+  }
+  var last=/^\d+$/.test(ks[ks.length-1])?+ks[ks.length-1]:ks[ks.length-1];
+  o[last]=val;
+}
+function autoTouch(){
+  AUTO.dirty=true; AUTO.info=''; autoInfoLine(); autoButtons();
+}
+function autoWire(box){
+  /* the box element outlives each redraw, so its listeners are added once;
+     adding them on every redraw would run one click several times */
+  if(box._wired) return;
+  box._wired=true;
+  var onField=function(e){
+    var t=e.target, p=t.dataset && t.dataset.p; if(!p || !AUTO.draft) return;
+    var v = t.type==='checkbox' ? t.checked
+          : t.type==='number' ? (t.value===''?null:Number(t.value)) : t.value;
+    autoSet(p,v);
+    if(t.type==='checkbox'){ var row=t.closest('.autocond'); if(row) row.classList.toggle('off',!t.checked); }
+    autoTouch();
+    if(t.dataset.redraw) autoDraw();
+  };
+  box.addEventListener('input',onField);
+  box.addEventListener('change',onField);
+  box.addEventListener('click',function(e){
+    var b=e.target.closest('button'); if(!b || !AUTO.draft) return;
+    if(b.id==='autoSave'){ autoSave(); return; }
+    if(b.id==='autoDiscard'){
+      AUTO.draft=AUTO.remote?autoClone(AUTO.remote):null; AUTO.dirty=false; AUTO.changedRemote=false;
+      autoSay('Changes discarded — showing the settings from the ESP32.',''); autoDraw(); return;
+    }
+    var act=b.dataset.act; if(!act) return;
+    var list=autoGet(b.dataset.l); if(!Array.isArray(list)) return;
+    var i=+b.dataset.i;
+    if(act==='add'){
+      if(b.dataset.l==='steps') list.push({en:true,s:100,hold:1});
+      else if(b.dataset.l==='start.c') list.push({en:true,a:'T_fan',op:'<',b:'T_hc',k:0});
+      else list.push({en:true,a:'H_hc',op:'>=',b:'H_fan',k:0});
+    }else if(act==='del'){ list.splice(i,1); }
+    else{
+      var j=i+(act==='up'?-1:1);
+      if(j<0||j>=list.length) return;
+      var x=list.splice(i,1)[0]; list.splice(j,0,x);
+    }
+    autoTouch(); autoDraw();
+  });
+}
+async function autoSave(){
+  var c=AUTO.draft; if(!c) return;
+  if(!(c.steps||[]).some(function(s){ return s.en; })){ autoSay('Switch on at least one fan stage.','err'); return; }
+  var t=ctlTok(); if(!t){ autoSay('Locked — enter the control password first.','warn'); return; }
+  AUTO.sending=true; autoButtons(); autoSay('Sending to the ESP32…','');
+  try{
+    var r=await ctlPost('/api/control/auto',{room:ROOM.id,token:t,cfg:c});
+    if(r.ok){ AUTO.sentAt=Date.now(); ctlTouchTok(); autoSay('Sent — waiting for the ESP32 to confirm…',''); log('Auto settings sent','s'); }
+    else{
+      AUTO.sending=false;
+      if(r.locked) ctlSetTok(null);
+      autoSay('Not sent: '+(r.error||('HTTP '+r._status)),'err');
+    }
+  }catch(e){ AUTO.sending=false; autoSay('Not sent — could not reach the server: '+e.message,'err'); }
+  autoButtons();
+}
 /* ================= boot ================= */
 loadSwatches();
 buildThemeGrid(); buildColourRows(); wireColourButtons(); wireSets(); renderSets();
