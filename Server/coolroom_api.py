@@ -1315,13 +1315,41 @@ def _day_of(ms):
     return datetime.fromtimestamp(ms / 1000, TZ).strftime("%Y-%m-%d")
 
 
-def integrate(rows, key, gap_s):
-    """Trapezoid energy. -> (Wh, seconds covered, peak W, n points, {day: [Wh, s]})"""
+SOLAR_ON_W = 50        # the plant counts as producing above this
+
+
+def solar_windows(rows, gap_s=900):
+    """Spans of time when the solar plant was producing, merged."""
+    pts = [(r["t"], r["generationPower"]) for r in rows if r.get("generationPower") is not None]
+    out = []
+    for (t1, v1), (t2, v2) in zip(pts, pts[1:]):
+        if 0 < (t2 - t1) / 1000 <= gap_s and v1 >= SOLAR_ON_W and v2 >= SOLAR_ON_W:
+            if out and out[-1][1] >= t1:
+                out[-1][1] = t2
+            else:
+                out.append([t1, t2])
+    return out
+
+
+def window_test(wins):
+    starts = [w[0] for w in wins]
+    import bisect
+    def inside(t):
+        i = bisect.bisect_right(starts, t) - 1
+        return i >= 0 and t <= wins[i][1]
+    return inside
+
+
+def integrate(rows, key, gap_s, keep=None):
+    """Trapezoid energy. -> (Wh, seconds covered, peak W, n points, {day: [Wh, s]})
+    keep(t): when given, only stretches whose middle passes count."""
     pts = [(r["t"], max(0.0, r[key])) for r in rows if r.get(key) is not None]
+    if keep:
+        pts = [p for p in pts if keep(p[0])]
     wh, cov, per = 0.0, 0.0, {}
     for (t1, v1), (t2, v2) in zip(pts, pts[1:]):
         dt = (t2 - t1) / 1000
-        if dt <= 0 or dt > gap_s:
+        if dt <= 0 or dt > gap_s or (keep and not keep((t1 + t2) / 2)):
             continue
         e = (v1 + v2) / 2 * dt / 3600
         wh += e
@@ -1333,9 +1361,9 @@ def integrate(rows, key, gap_s):
     return wh, cov, peak, len(pts), per
 
 
-def on_share(rows, key, gap_s):
+def on_share(rows, key, gap_s, keep=None):
     """Fraction of covered time a 0/1 channel was on."""
-    pts = [(r["t"], r[key]) for r in rows if r.get(key) is not None]
+    pts = [(r["t"], r[key]) for r in rows if r.get(key) is not None and (not keep or keep(r["t"]))]
     on = tot = 0.0
     for (t1, v1), (t2, _) in zip(pts, pts[1:]):
         dt = (t2 - t1) / 1000
@@ -1346,7 +1374,7 @@ def on_share(rows, key, gap_s):
     return (on / tot) if tot else None
 
 
-def power_summary(frm, to):
+def power_summary(frm, to, solar_only=False):
     now = int(datetime.now(timezone.utc).timestamp() * 1000)
     to = min(to, now)
     if to <= frm:
@@ -1354,6 +1382,12 @@ def power_summary(frm, to):
     span = (to - frm) / 1000
     rows = {rid: _rows_between(BY_ID[rid], frm, to) for rid in ("solar", "corntrol", "coolroom")
             if rid in BY_ID and os.path.isdir(BY_ID[rid]["dir"])}
+    keep, wins = None, None
+    if solar_only:
+        wins = solar_windows(rows.get("solar", []))
+        keep = window_test(wins)
+        # coverage is measured against the producing hours, not the whole period
+        span = sum(min(b, to) - max(a, frm) for a, b in wins if b > frm and a < to) / 1000 or 1
 
     # every local day the period touches, each clipped to the period
     days, cur = [], datetime.fromtimestamp(frm / 1000, TZ).date()
@@ -1370,14 +1404,14 @@ def power_summary(frm, to):
         rr = rows.get(src["room"])
         if rr is None:
             continue
-        wh, cov, peak, n, per = integrate(rr, src["key"], src["gap"])
+        wh, cov, peak, n, per = integrate(rr, src["key"], src["gap"], keep)
         out = {k: src[k] for k in ("id", "label", "room", "key", "kind")}
         out.update({"kwh": round(wh / 1000, 3), "points": n,
                     "cover": round(min(1.0, cov / span), 4) if span else 0,
                     "avg_w": round(wh / (cov / 3600), 1) if cov else None,
                     "peak_w": round(peak, 1) if peak is not None else None})
         if src["id"] == "corntrol":
-            share = on_share(rr, "compressor", src["gap"])
+            share = on_share(rr, "compressor", src["gap"], keep)
             out["compressor_on"] = round(share, 4) if share is not None else None
         if src["id"] == "coolroom":
             k = [r["kwh"] for r in rr if r.get("kwh") is not None]
@@ -1396,6 +1430,8 @@ def power_summary(frm, to):
             if r:
                 latest_now[rid] = r
     return {"from": frm, "to": to, "sources": sources, "days": days,
+            "hours": "solar" if solar_only else "all",
+            "solar_hours": round(span / 3600, 2) if solar_only else None,
             "now": latest_now, "server_time": now,
             "feeds": FEEDS.status() if FEEDS else None}
 
@@ -1463,6 +1499,19 @@ class Handler(BaseHTTPRequestHandler):
                     "readings": rows, "server_time": now,
                 })
 
+            if path == "/api/power/solar-windows":
+                now = int(datetime.now(timezone.utc).timestamp() * 1000)
+                try:
+                    to_ms = int(float(q.get("to", [now])[0]))
+                    frm   = int(float(q.get("from", [to_ms - 86400_000])[0]))
+                except ValueError:
+                    return self._json({"error": "from and to must be numbers"}, 400)
+                frm = max(frm, to_ms - 400 * 86400_000)
+                rr = _rows_between(BY_ID["solar"], frm, to_ms) if "solar" in BY_ID else []
+                return self._json({"from": frm, "to": to_ms, "threshold_w": SOLAR_ON_W,
+                                   "has_data": any(r.get("generationPower") is not None for r in rr),
+                                   "windows": solar_windows(rr)})
+
             if path == "/api/power/summary":
                 now = int(datetime.now(timezone.utc).timestamp() * 1000)
                 try:
@@ -1473,7 +1522,7 @@ class Handler(BaseHTTPRequestHandler):
                 if frm > to_ms:
                     frm, to_ms = to_ms, frm
                 frm = max(frm, to_ms - 400 * 86400_000)
-                return self._json(power_summary(frm, to_ms))
+                return self._json(power_summary(frm, to_ms, q.get("hours", ["all"])[0] == "solar"))
 
             if path == "/api/control/auto":
                 room = pick_room(q)

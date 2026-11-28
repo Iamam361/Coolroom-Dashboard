@@ -866,6 +866,11 @@ body.locked .shell,body.locked .mnav{display:none!important}
           <div id="pwToHW" style="display:none"><label for="pwToH">To</label><select id="pwToH"></select></div>
           <div id="pwFromW" style="display:none"><label for="pwFrom">From day</label><input type="date" id="pwFrom"></div>
           <div id="pwToW" style="display:none"><label for="pwTo">To day</label><input type="date" id="pwTo"></div>
+          <div><label for="pwPick">Pick a date</label><input type="date" id="pwPick"></div>
+          <div><label for="pwHours">Hours</label><select id="pwHours">
+            <option value="all">All day</option>
+            <option value="solar">Only while solar is producing</option>
+          </select></div>
           <div style="min-width:0"><label>Move</label>
             <div class="seg"><button type="button" id="pwPrev">‹ Earlier</button><button type="button" id="pwNext">Later ›</button></div></div>
         </div>
@@ -917,6 +922,17 @@ body.locked .shell,body.locked .mnav{display:none!important}
           <div class="right">
             <span class="pill" id="calcPill">—</span>
           </div>
+        </div>
+
+        <div class="card pad" style="margin-bottom:16px">
+          <div class="toolbar" style="margin:0">
+            <div><label for="calcHours">Hours to include</label>
+              <select id="calcHours">
+                <option value="all">All day</option>
+                <option value="solar">Only while solar is producing</option>
+              </select></div>
+          </div>
+          <div class="note" id="calcHoursNote" style="margin-top:10px">—</div>
         </div>
 
         <!-- ---- difference between two positions ---- -->
@@ -4316,7 +4332,7 @@ function bootUI(){
    loaded for the Detail page.
    ================================================================ */
 
-var CALC={a:null, b:null, k:null, psyK:null, p:101.325};
+var CALC={a:null, b:null, k:null, psyK:null, p:101.325, hours:'all'};
 var calcCharts={};
 
 /* ---- 1. difference between two positions ---------------------------
@@ -4329,7 +4345,7 @@ function diffPairs(a,b){
   var cyc=POS.cycle, out=[];
   if(!cyc) return [];
   var byRound={};
-  S.rows.forEach(function(r){
+  calcRows().forEach(function(r){
     var c=r[cyc], p=r[POS.key];
     if(c==null||p==null) return;
     byRound[c]=byRound[c]||{};
@@ -4478,14 +4494,14 @@ function psySeries(){
 }
 /* the newest reading that belongs to this position */
 function psyLatest(pair,p){
-  var src=rowsForPos(S.rows,p);
+  var src=rowsForPos(calcRows(),p);
   for(var i=src.length-1;i>=0;i--){
     if(src[i][pair.t]!=null && src[i][pair.rh]!=null) return src[i];
   }
   return S.cur;
 }
 function psyRows(pair,p){
-  var src=rowsForPos(S.rows,p);
+  var src=rowsForPos(calcRows(),p);
   return src.map(function(r){
     var t=r[pair.t], rh=r[pair.rh], o={t:r.t};
     PSY_OUT.forEach(function(x){
@@ -4557,8 +4573,49 @@ function drawCalcChart(id,rows,key,title,dec,zeroLine,multi){
   calcCharts[id]=new Chart(cv,{type:chartKind(),data:{datasets:sets},options:o});
 }
 
+/* ---- hours to include ---------------------------------------------
+   "All day" uses every reading loaded on View graph. "Only while solar is
+   producing" keeps the readings that fall inside the spans when the Deye
+   plant made more than the server's threshold (50 W). */
+var SOLW={key:'', wins:null, busy:false, has:false, thr:50};
+function solarKey(){ return S.rows.length ? S.rows[0].t+'|'+S.rows[S.rows.length-1].t : ''; }
+function calcRows(){
+  if(CALC.hours!=='solar' || !SOLW.wins || SOLW.key!==solarKey()) return S.rows;
+  var w=SOLW.wins, i=0;
+  return S.rows.filter(function(r){
+    while(i<w.length && w[i][1]<r.t) i++;
+    return i<w.length && w[i][0]<=r.t;
+  });
+}
+async function loadSolarWins(){
+  var k=solarKey();
+  if(!k || SOLW.key===k || SOLW.busy || DEMO) return;
+  SOLW.busy=true;
+  try{
+    var x=await fetch(apiBase()+'/api/power/solar-windows?from='+S.rows[0].t+'&to='+S.rows[S.rows.length-1].t,{cache:'no-store'});
+    var d=await x.json();
+    SOLW.wins=d.windows||[]; SOLW.has=!!d.has_data; SOLW.thr=d.threshold_w||50; SOLW.key=k;
+  }catch(e){ SOLW.wins=null; }
+  SOLW.busy=false;
+  renderCalc();
+}
+function renderHours(){
+  var sel=$('calcHours'); if(!sel) return;
+  sel.value=CALC.hours||'all';
+  sel.onchange=function(){ CALC.hours=this.value; save(); renderCalc(); };
+  var note=$('calcHoursNote'); if(!note) return;
+  if(CALC.hours!=='solar'){ note.textContent='Every reading loaded on View graph ('+S.rows.length+').'; return; }
+  if(DEMO){ note.textContent='Solar hours need the live server.'; return; }
+  if(SOLW.key!==solarKey()){ note.textContent='Finding when the solar plant was producing\u2026'; loadSolarWins(); return; }
+  var hrs=SOLW.wins.reduce(function(a,w){ return a+(w[1]-w[0]); },0)/3600e3;
+  var kept=calcRows().length;
+  note.textContent = !SOLW.has ? 'No solar readings for this period, so nothing is counted.'
+    : kept+' of '+S.rows.length+' readings fall in the '+fmt(hrs,1)+' h the solar plant made more than '+SOLW.thr+'\u200aW.';
+}
+
 function renderCalc(){
   if(!ROOM) return;
+  renderHours();
   renderDiff();
   renderPsy();
 }
@@ -5978,7 +6035,7 @@ function famRender(){
    /api/power/summary, which turns the logged power readings (Deye solar,
    CORNTROL cold room, cool room energy meter) into kWh per source. Neither
    depends on the room picked in the room dropdown. */
-var PW={period:'today', ovPeriod:'today', from:'', to:'', date:'live', span:'24h', fh:0, th:24, shift:0,
+var PW={period:'today', ovPeriod:'today', from:'', to:'', date:'live', span:'24h', fh:0, th:24, shift:0, hours:'all',
         sum:null, ov:null,
         charts:{}, seq:0, ovSeq:0, lastPage:0, lastOv:0};
 var PW_KEY='coolroom_power_v1';
@@ -6006,13 +6063,13 @@ function pwColor(id){ var s=PW_SRC[id]; return s?s.c[pwDark()?1:0]:TH.accent; }
 function pwLoad(){
   try{
     var o=JSON.parse(localStorage.getItem(PW_KEY)||'{}');
-    ['period','ovPeriod','from','to','date','span'].forEach(function(k){ if(typeof o[k]==='string') PW[k]=o[k]; });
+    ['period','ovPeriod','from','to','date','span','hours'].forEach(function(k){ if(typeof o[k]==='string') PW[k]=o[k]; });
     if(typeof o.fh==='number') PW.fh=o.fh; if(typeof o.th==='number') PW.th=o.th;
   }catch(e){}
 }
 function pwSave(){
   try{ localStorage.setItem(PW_KEY,JSON.stringify({period:PW.period,ovPeriod:PW.ovPeriod,from:PW.from,to:PW.to,
-                                                 date:PW.date,span:PW.span,fh:PW.fh,th:PW.th})); }catch(e){}
+                                                 date:PW.date,span:PW.span,fh:PW.fh,th:PW.th,hours:PW.hours})); }catch(e){}
 }
 function pwDay0(d){ var x=new Date(d); x.setHours(0,0,0,0); return x; }
 function pwRange(p){
@@ -6056,9 +6113,9 @@ function pwPageRange(){
   }
   return {from:f,to:Math.min(t,Date.now()),label:label};
 }
-async function pwFetch(r){
+async function pwFetch(r,hours){
   if(DEMO) throw new Error('demo');
-  var x=await fetch(apiBase()+'/api/power/summary?from='+Math.round(r.from)+'&to='+Math.round(r.to),{cache:'no-store'});
+  var x=await fetch(apiBase()+'/api/power/summary?from='+Math.round(r.from)+'&to='+Math.round(r.to)+(hours==='solar'?'&hours=solar':''),{cache:'no-store'});
   if(!x.ok) throw new Error('HTTP '+x.status);
   return x.json();
 }
@@ -6170,7 +6227,7 @@ function pwRenderTable(sum,r){
   });
   $('pwTable').innerHTML=h;
   var f=sum.feeds;
-  setTx('pwNote','Period: '+r.label+' ('+fmtDT(sum.from,false)+' to '+fmtDT(sum.to,false)+'). '+
+  setTx('pwNote',(sum.hours==='solar'?'Counting only the '+fmt(sum.solar_hours,1)+' h when the solar plant was producing (over 50\u200aW); coverage is out of those hours. ':'')+'Period: '+r.label+' ('+fmtDT(sum.from,false)+' to '+fmtDT(sum.to,false)+'). '+
     'Gaps longer than 15 min (solar) or 5 min (cold room, cool room) count as no data, not as zero. '+
     (f ? 'Feed connection: '+(f.connected?'live':'down'+(f.error?' ('+f.error+')':''))+'.' : ''));
 }
@@ -6312,7 +6369,7 @@ async function pwShow(force){
   var rb=$('pwReset'); if(rb) rb.style.display='none';
   var r=pwPageRange(), seq=++PW.seq, sum;
   $('pwPill').textContent='Loading…';
-  try{ sum=await pwFetch(r); }
+  try{ sum=await pwFetch(r,PW.hours); }
   catch(e){
     if(seq!==PW.seq) return;
     $('pwPill').textContent=DEMO?'Demo':'Offline';
@@ -6330,6 +6387,9 @@ async function pwShow(force){
 }
 function pwBuildDate(){
   var sel=$('pwDate'), today=new Date(), h='<option value="live">Live (rolling)</option>';
+  /* a day picked from the calendar that is older than the list still gets an entry */
+  if(/^\d{4}-\d{2}-\d{2}$/.test(PW.date) && (today-new Date(PW.date))/86400e3>61)
+    h+='<option value="'+PW.date+'">'+PW.date+'</option>';
   for(var i=0;i<62;i++){
     var d=new Date(today); d.setDate(d.getDate()-i); var k=fmtDate(d);
     h+='<option value="'+k+'">'+k+(i===0?' (today)':i===1?' (yesterday)':'')+'</option>';
@@ -6345,6 +6405,8 @@ function pwSyncUI(){
   $('pwFromW').style.display=multi?'':'none'; $('pwToW').style.display=multi?'':'none';
   if(multi && !PW.from){ var d=new Date(); PW.to=fmtDate(d); d.setDate(d.getDate()-6); PW.from=fmtDate(d); }
   $('pwFrom').value=PW.from; $('pwTo').value=PW.to;
+  $('pwPick').value=day?PW.date:''; $('pwPick').max=fmtDate(new Date());
+  $('pwHours').value=PW.hours;
   $('pwSpan').value=PW.span; $('pwFromH').value=PW.fh; $('pwToH').value=PW.th;
   $('pwNext').disabled = live ? PW.shift<=0 : false;
 }
@@ -6379,6 +6441,11 @@ function wirePower(){
   $('pwToH').onchange=function(){ PW.th=+this.value; pwSave(); pwShow(true); };
   $('pwFrom').onchange=function(){ PW.from=this.value; pwSave(); if(PW.from&&PW.to) pwShow(true); };
   $('pwTo').onchange=function(){ PW.to=this.value; pwSave(); if(PW.from&&PW.to) pwShow(true); };
+  $('pwPick').onchange=function(){
+    if(!this.value) return;
+    PW.date=this.value; PW.shift=0; pwBuildDate(); pwSyncUI(); pwSave(); pwShow(true);
+  };
+  $('pwHours').onchange=function(){ PW.hours=this.value; pwSave(); pwShow(true); };
   $('pwPrev').onclick=function(){ pwMove(-1); };
   $('pwNext').onclick=function(){ pwMove(1); };
   ov.onchange=function(){ PW.ovPeriod=this.value; pwSave(); ovPwLoad(true); };
