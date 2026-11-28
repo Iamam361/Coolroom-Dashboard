@@ -713,8 +713,8 @@ body.locked .shell,body.locked .mnav{display:none!important}
     <div class="logo">CR</div>
     <button class="rbtn on" data-go="overview" aria-label="Overview">
       <svg class="ic"><use href="#i-home"/></svg><span class="tip">Overview</span></button>
-    <button class="rbtn" data-go="detail" aria-label="Sensor status">
-      <svg class="ic"><use href="#i-chart"/></svg><span class="tip">Sensor status</span></button>
+    <button class="rbtn" data-go="detail" aria-label="View graph">
+      <svg class="ic"><use href="#i-chart"/></svg><span class="tip">View graph</span></button>
     <button class="rbtn" data-go="power" aria-label="Power">
       <svg class="ic"><use href="#i-bolt"/></svg><span class="tip">Power</span></button>
     <button class="rbtn" data-go="control" aria-label="Control" style="display:none">
@@ -794,7 +794,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
       <section class="view" id="v-detail">
         <div class="toprow">
           <div>
-            <div class="h1"><span>Sensor status</span></div>
+            <div class="h1"><span>View graph</span></div>
             <p class="sub" id="dtSub">Ctrl + scroll to zoom, drag to pan, shift+drag to box-zoom.</p>
           </div>
           <div class="right">
@@ -851,6 +851,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
           </div>
           <div class="right">
             <span class="pill" id="pwPill">—</span>
+            <button class="btn sm" id="pwReset" type="button" style="display:none">Reset zoom</button>
             <button class="btn sm wic" id="pwRefresh" type="button"><svg class="ic sm"><use href="#i-refresh"/></svg>Refresh</button>
           </div>
         </div>
@@ -878,7 +879,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
         </div>
 
         <div class="card ch pad" style="margin-bottom:16px">
-          <div class="sect">Power over the period</div>
+          <div class="sect">Power over the period <span style="text-transform:none;letter-spacing:0;font-weight:500;color:var(--tx3)">— Ctrl + scroll to zoom, drag to pan, Shift + drag to box-zoom</span></div>
           <div class="cv" style="height:300px"><canvas id="pwLine"></canvas></div>
         </div>
         <div class="pwgrid">
@@ -911,7 +912,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
         <div class="toprow">
           <div>
             <div class="h1"><span>Calculations</span></div>
-            <p class="sub">Worked out from the readings loaded on the Sensor status page — change the time range there to cover a different period.</p>
+            <p class="sub">Worked out from the readings loaded on the View graph page — change the time range there to cover a different period.</p>
           </div>
           <div class="right">
             <span class="pill" id="calcPill">—</span>
@@ -1035,7 +1036,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
         <div class="card pad" style="margin-bottom:16px">
           <div class="sect">On the charts</div>
           <div class="optrow">
-            <div class="opt"><label>Show limits on the Sensor status charts</label>
+            <div class="opt"><label>Show limits on the View graph charts</label>
               <div class="seg" id="alBands"><button data-v="0">Off</button><button class="on" data-v="1">On</button></div>
               <div class="note">Draws each limit as a dashed line and shades the area outside it.</div>
             </div>
@@ -1043,9 +1044,9 @@ body.locked .shell,body.locked .mnav{display:none!important}
         </div>
 
         <div class="card pad">
-          <div class="sect">Breaches in the period shown on Sensor status</div>
+          <div class="sect">Breaches in the period shown on View graph</div>
           <table class="stats" id="alBreach"></table>
-          <div class="note" style="margin-top:11px">Worked out from the readings currently loaded on the Sensor status page — change the time range there to look further back.</div>
+          <div class="note" style="margin-top:11px">Worked out from the readings currently loaded on the View graph page — change the time range there to look further back.</div>
         </div>
       </section>
 
@@ -1309,7 +1310,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
             </div>
 
             <div class="setpane" id="sp-charts">
-              <div class="sethead"><h2>Charts</h2><p>How every line on the Sensor status page is drawn. Changes apply the moment you pick them.</p></div>
+              <div class="sethead"><h2>Charts</h2><p>How every line on the View graph page is drawn. Changes apply the moment you pick them.</p></div>
               <div class="card pad">
                 <div class="sect">Shape</div>
                 <div class="optrow">
@@ -1492,7 +1493,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
 
 <nav class="mnav">
   <button class="on" data-go="overview"><svg class="ic sm"><use href="#i-home"/></svg>Overview</button>
-  <button data-go="detail"><svg class="ic sm"><use href="#i-chart"/></svg>Sensors</button>
+  <button data-go="detail"><svg class="ic sm"><use href="#i-chart"/></svg>Graphs</button>
   <button data-go="power"><svg class="ic sm"><use href="#i-bolt"/></svg>Power</button>
   <button data-go="control" style="display:none"><svg class="ic sm"><use href="#i-sliders"/></svg>Control</button>
   <button data-go="calc"><svg class="ic sm"><use href="#i-calc"/></svg>Calc</button>
@@ -4394,7 +4395,7 @@ function renderDiff(){
   var h='<tr><th>Channel</th><th>Mean difference</th><th>Min</th><th>Max</th><th>Std dev</th><th>Pairs</th></tr>';
   if(!pairs.length){
     h+='<tr><td colspan="6" style="color:var(--tx3)">No rounds in this period contain both positions.</td></tr>';
-    if(note) note.textContent='Nothing to compare yet — widen the time range on the Sensor status page.';
+    if(note) note.textContent='Nothing to compare yet — widen the time range on the View graph page.';
   }else{
     var st=statsFor(pairs);
     usable.forEach(function(d){
@@ -4825,7 +4826,7 @@ function alBreachTable(){
   var hd='<tr><th>Channel</th><th>When</th><th>For</th><th>Worst</th></tr>';
   if(!out.length){
     tb.innerHTML=hd+'<tr><td colspan="4" style="color:var(--tx3)">'+
-      (alAnyOn()?'No breaches in the period shown on Sensor status.':'No limits set yet.')+'</td></tr>';
+      (alAnyOn()?'No breaches in the period shown on View graph.':'No limits set yet.')+'</td></tr>';
     return;
   }
   var h=hd;
@@ -4968,7 +4969,7 @@ function alSuggest(){
     if(did){ r.on=true; n++; }
   });
   alBuildRules(); save(); alRefresh(); rebuildSoon();
-  log('Suggested limits for '+n+' channels from the period on Sensor status','s');
+  log('Suggested limits for '+n+' channels from the period on View graph','s');
 }
 function alClear(){
   if(!ROOM) return;
@@ -6183,7 +6184,15 @@ function pwTickFmt(span){
 }
 function pwLineOpts(title,unit,dec,r){
   var o=chartOpts({id:'pw',dec:dec,unit:unit,title:title});
-  o.plugins.zoom={zoom:{wheel:{enabled:false},pinch:{enabled:false},drag:{enabled:false}},pan:{enabled:false}};
+  /* zoom and pan exactly as on View graph: wheel (with Ctrl if so set),
+     pinch, Shift+drag to box-zoom, drag to pan; both charts move together */
+  o.plugins.zoom={
+    limits:{x:{minRange:60000}},
+    pan:{enabled:true,mode:'x',onPanComplete:function(c){pwAfterZoom(c.chart);}},
+    zoom:{wheel:{enabled:CH.wheel!=='off',speed:0.12,modifierKey:(CH.wheel==='ctrl'?'ctrl':undefined)},
+          pinch:{enabled:true},
+          drag:{enabled:true,modifierKey:'shift',backgroundColor:hexA(TH.accent,0.15),borderColor:TH.accent,borderWidth:1},
+          mode:'x',onZoomComplete:function(c){pwAfterZoom(c.chart);}}};
   o.plugins.legend={display:true,position:'top',align:'end',
     labels:{boxWidth:11,boxHeight:11,usePointStyle:true,pointStyle:'line',
             color:TH.tx2,font:{size:10.5*CH.fsk,weight:'600'},padding:10}};
@@ -6192,6 +6201,32 @@ function pwLineOpts(title,unit,dec,r){
   o.scales.x.ticks.callback=pwTickFmt(r.to-r.from);
   o.scales.y.beginAtZero=true;
   return o;
+}
+function pwAfterZoom(chart){
+  if(PW.zsync) return;
+  PW.zsync=true;
+  var lo=chart.scales.x.min, hi=chart.scales.x.max, f=pwTickFmt(hi-lo);
+  ['line','soc'].forEach(function(k){
+    var c=PW.charts[k]; if(!c) return;
+    c.options.scales.x.min=lo; c.options.scales.x.max=hi; c.options.scales.x.ticks.callback=f;
+    c.update('none');
+  });
+  PW.zsync=false; PW.zoomed=true;
+  var b=$('pwReset'); if(b) b.style.display='';
+  /* fetch the zoomed span again so it is drawn at full detail */
+  clearTimeout(PW.ztimer);
+  PW.ztimer=setTimeout(function(){ pwDetail({from:lo,to:hi}); },450);
+}
+async function pwDetail(r){
+  var seq=++PW.zseq;
+  var so=await pwRows('solar',r,1500), cn=await pwRows('corntrol',r,1500), cr=await pwRows('coolroom',r,1500);
+  if(seq!==PW.zseq || !PW.zoomed) return;
+  pwFill(so,cn,cr);
+}
+function pwResetZoom(){
+  PW.zoomed=false; PW.zseq++; clearTimeout(PW.ztimer);
+  var b=$('pwReset'); if(b) b.style.display='none';
+  pwShow(true);
 }
 function pwSet(label,color,pts){
   return {label:label,data:pts,borderColor:color,backgroundColor:color+'22',borderWidth:1.8,
@@ -6210,9 +6245,8 @@ function pwPts(rows,key,gapMs){
   });
   return out;
 }
-function pwDrawLine(r,so,cn,cr){
-  pwKill('line');
-  var cv=$('pwLine'); if(!cv||typeof Chart==='undefined') return;
+var PW_LINES=[];
+function pwLineSets(so,cn,cr){
   var sets=[];
   [['solar_gen','Solar','generationPower',so,900e3],['plant_load','Plant load','consumptionPower',so,900e3],
    ['grid_buy','From grid','purchasePower',so,900e3],['corntrol','Cold room','power',cn,300e3],
@@ -6220,7 +6254,23 @@ function pwDrawLine(r,so,cn,cr){
     var p=pwPts(a[3]||[],a[2],a[4]);
     if(p.some(function(q){return q.y!=null;})) sets.push(pwSet(a[1],pwColor(a[0]),p));
   });
-  PW.charts.line=new Chart(cv,{type:'line',data:{datasets:sets},options:pwLineOpts('Power','W',0,r)});
+  return sets;
+}
+function pwFill(so,cn,cr){
+  var c=PW.charts.line;
+  if(c){
+    var fresh=pwLineSets(so,cn,cr), byL={};
+    fresh.forEach(function(d){ byL[d.label]=d.data; });
+    c.data.datasets.forEach(function(d){ if(byL[d.label]) d.data=byL[d.label]; });
+    c.update('none');
+  }
+  var s=PW.charts.soc;
+  if(s && s.data.datasets[0]){ s.data.datasets[0].data=pwPts(so||[],'batterySOC',900e3); s.update('none'); }
+}
+function pwDrawLine(r,so,cn,cr){
+  pwKill('line');
+  var cv=$('pwLine'); if(!cv||typeof Chart==='undefined') return;
+  PW.charts.line=new Chart(cv,{type:'line',data:{datasets:pwLineSets(so,cn,cr)},options:pwLineOpts('Power','W',0,r)});
 }
 function pwDrawSoc(r,so){
   pwKill('soc');
@@ -6258,6 +6308,8 @@ async function pwShow(force){
   if(!$('v-power')) return;
   if(!force && Date.now()-PW.lastPage<55e3 && PW.sum) return;
   PW.lastPage=Date.now();
+  PW.zoomed=false; PW.zseq=(PW.zseq||0)+1;
+  var rb=$('pwReset'); if(rb) rb.style.display='none';
   var r=pwPageRange(), seq=++PW.seq, sum;
   $('pwPill').textContent='Loading…';
   try{ sum=await pwFetch(r); }
@@ -6331,9 +6383,10 @@ function wirePower(){
   $('pwNext').onclick=function(){ pwMove(1); };
   ov.onchange=function(){ PW.ovPeriod=this.value; pwSave(); ovPwLoad(true); };
   $('pwRefresh').onclick=function(){ pwShow(true); };
+  $('pwReset').onclick=pwResetZoom;
   setInterval(function(){
     if(!S.started) return;
-    if(S.page==='power'){ if(PW.date==='live'&&!PW.shift) pwShow(true); }
+    if(S.page==='power'){ if(PW.date==='live'&&!PW.shift&&!PW.zoomed) pwShow(true); }
     else if(S.page==='overview'){ ovPwLoad(true); if(typeof famLoad==='function') famLoad(true); }
   },60e3);
 }
