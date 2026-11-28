@@ -287,7 +287,7 @@ ROOMS = [
         "hidden": True,
         "parent": "coolroom",
         "dir": CORNTROL_DIR,
-        "re": re.compile(r"^corntrol_(\d{4}-\d{2}-\d{2})\.csv$"),
+        "re": re.compile(r"^corntrol_(\d{4}-\d{2}-\d{2}).*\.csv$"),   # _import files hold history
         # written by FeedLogger from topic Coldroom_Corntrol_V1 (Node-RED polls api.corntrol.com)
         "feed": {"topic": "Coldroom_Corntrol_V1", "prefix": "corntrol"},
         "channels": [
@@ -1202,6 +1202,7 @@ class FeedLogger:
     def __init__(self, rooms):
         self.rooms = {r["feed"]["topic"]: r for r in rooms}
         self.last = {}
+        self.same = {}     # topic -> (values, first time they were seen)
         self.rows = {}
         self.lock = threading.Lock()
         self.mqtt = Mqtt(MQTT_HOST, MQTT_PORT, list(self.rooms), self.on_message)
@@ -1236,16 +1237,30 @@ class FeedLogger:
         if not isinstance(d, dict):
             return
         when = _parse_ts(d.get("ts")) or datetime.now(TZ)
-        key = str(d.get("ts") or when.isoformat())
+        # Deye says when the inverter last reported: while it is offline the
+        # cloud keeps returning that same reading, so it is saved only once
+        dev = d.get("deviceTime") or d.get("lastUpdateTime")
+        key = f"dev:{dev}" if dev else str(d.get("ts") or when.isoformat())
         local = when.astimezone(TZ)
         day = local.strftime("%Y-%m-%d")
         cols = [c["col"] for c in room["channels"]]
         row = [day, local.strftime("%H:%M:%S")] + \
               [_feed_cell(d.get(c["col"]), c.get("state")) for c in room["channels"]] + [key]
         path = os.path.join(room["dir"], f"{room['feed']['prefix']}_{day}.csv")
+        vals = tuple(row[2:-1])
         with self.lock:
             if self.last.get(topic) == key:
                 return
+            # CORNTROL keeps sending its last values while the device is
+            # offline. Identical readings for more than FROZEN_S are not new
+            # readings: stop saving until something changes.
+            prev = self.same.get(topic)
+            now_s = time.time()
+            if prev and prev[0] == vals:
+                if now_s - prev[1] > FROZEN_S:
+                    return
+            else:
+                self.same[topic] = (vals, now_s)
             self.last[topic] = key
             new = not os.path.exists(path)
             with open(path, "a", newline="", encoding="utf-8") as fh:
@@ -1261,6 +1276,7 @@ class FeedLogger:
 
 
 FEEDS = None
+FROZEN_S = 300
 
 
 # ==========================================================================
