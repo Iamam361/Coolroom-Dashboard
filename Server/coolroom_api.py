@@ -51,6 +51,8 @@ GAS_DIR      = os.environ.get("GAS_DATA",      "/var/snap/node-red/common/Mitr_P
 FEED_DIR     = os.environ.get("COOLROOM_FEEDS", os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"))
 SOLAR_DIR    = os.path.join(FEED_DIR, "solar")
 CORNTROL_DIR = os.path.join(FEED_DIR, "corntrol")
+# past days fetched by the "History import" buttons in Node-RED
+HIST_DIR     = os.environ.get("COOLROOM_HISTORY", "/var/snap/node-red/common/History")
 
 
 def ch(key, col, label, unit, dec=2, **kw):
@@ -287,6 +289,7 @@ ROOMS = [
         "hidden": True,
         "parent": "coolroom",
         "dir": CORNTROL_DIR,
+        "extra_dirs": [os.path.join(HIST_DIR, "corntrol")],
         "re": re.compile(r"^corntrol_(\d{4}-\d{2}-\d{2}).*\.csv$"),   # _import files hold history
         # written by FeedLogger from topic Coldroom_Corntrol_V1 (Node-RED polls api.corntrol.com)
         "feed": {"topic": "Coldroom_Corntrol_V1", "prefix": "corntrol"},
@@ -337,7 +340,8 @@ ROOMS = [
         "hidden": True,                  # a source of the cool room, not a room of its own
         "parent": "coolroom",
         "dir": SOLAR_DIR,
-        "re": re.compile(r"^solar_(\d{4}-\d{2}-\d{2})\.csv$"),
+        "extra_dirs": [os.path.join(HIST_DIR, "solar")],
+        "re": re.compile(r"^solar_(\d{4}-\d{2}-\d{2}).*\.csv$"),
         "feed": {"topic": "Solar_Deye_Station_V1", "prefix": "solar"},
         "channels": [
             ch("generationPower",  "generationPower",  "Solar generation", "W", 0),
@@ -424,16 +428,17 @@ def pick_room(q):
 def files_for(room):
     """{day: [paths]} — a day can have several files when Node-RED is redeployed."""
     out = {}
-    try:
-        names = os.listdir(room["dir"])
-    except OSError:
-        return out
-    for n in names:
-        m = room["re"].match(n)
-        if m:
-            out.setdefault(m.group(1), []).append(os.path.join(room["dir"], n))
-    for day in out:
-        out[day].sort()
+    # files are merged in this order and a later file wins at the same
+    # instant, so imported history comes first and the live log last
+    for i, d in enumerate(list(room.get("extra_dirs", [])) + [room["dir"]]):
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            continue
+        for n in names:
+            m = room["re"].match(n)
+            if m:
+                out.setdefault(m.group(1), []).append(os.path.join(d, n))
     return out
 
 
