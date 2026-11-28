@@ -31,6 +31,8 @@ ProtectKernelTunables=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
+# the one exception: its own folder for the solar and CORNTROL feed logs
+ReadWritePaths=/home/ubuntu/coolroom_web/data
 MemoryMax=192M
 
 [Install]
