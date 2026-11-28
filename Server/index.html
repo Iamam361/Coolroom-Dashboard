@@ -195,6 +195,27 @@ code{font-family:ui-monospace,'SF Mono',Menlo,monospace;font-size:calc(11.5px*va
 .toprow{display:flex;align-items:flex-start;gap:14px;flex-wrap:wrap;margin-bottom:4px}
 .toprow .right{margin-left:auto;display:flex;gap:9px;align-items:center;flex-wrap:wrap}
 
+/* ================= power ================= */
+.pwnow{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:11px;margin-bottom:16px}
+.reptile b u{font-size:.5em;text-decoration:none;color:var(--tx3);font-weight:700;margin-left:3px;letter-spacing:0}
+.pwnow .reptile small.age.old{color:var(--warn)}
+.pwgrid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
+@media(max-width:900px){ .pwgrid{grid-template-columns:1fr} }
+.pwcard .sect{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.pwcard .sect select{width:auto;min-width:0;padding:5px 26px 5px 10px;font-size:calc(12px*var(--fsk))}
+.pwlist{display:flex;flex-direction:column}
+.pwrow{display:grid;grid-template-columns:12px 1fr auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.pwrow:last-child{border-bottom:none}
+.pwrow i{width:10px;height:10px;border-radius:3px}
+.pwrow span{color:var(--tx2);font-weight:500;font-size:calc(13px*var(--fsk))}
+.pwrow span small{display:block;color:var(--tx3);font-size:calc(11px*var(--fsk));font-weight:600}
+.pwrow b{font-variant-numeric:tabular-nums;font-size:calc(15px*var(--fsk));font-weight:800}
+.pwrow b u{text-decoration:none;color:var(--tx3);font-size:.75em;margin-left:3px;font-weight:700}
+.pwcov{display:inline-block;min-width:38px;padding:1px 6px;border-radius:6px;font-size:calc(11px*var(--fsk));font-weight:700;background:rgba(47,158,104,.14);color:var(--ok)}
+.pwcov.mid{background:rgba(215,154,43,.16);color:var(--warn)}
+.pwcov.low{background:rgba(221,79,67,.14);color:var(--err)}
+.pwfoot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap}
+
 /* ================= detail ================= */
 .toolbar{display:flex;gap:13px;flex-wrap:wrap;align-items:flex-end;margin-bottom:16px;
   background:var(--panel);border-radius:var(--r-card);padding:16px 18px;
@@ -639,6 +660,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
   <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.2 12 3l9 7.2V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></symbol>
   <symbol id="i-gas" viewBox="0 0 24 24"><circle cx="8" cy="9" r="2.1"/><circle cx="15.5" cy="6.5" r="1.5"/><circle cx="16" cy="13" r="2.6"/><circle cx="9.5" cy="16.5" r="1.7"/></symbol>
   <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 2s4.5 4.2 4.5 8.2a4.5 4.5 0 0 1-9 0C7.5 8.4 9 6.6 9 6.6"/><path d="M12 22a6 6 0 0 0 6-6c0-1.6-.6-3-1.5-4.2"/><path d="M12 22a6 6 0 0 1-6-6c0-1.2.3-2.3.9-3.3"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
   <symbol id="i-report" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></symbol>
   <symbol id="i-calc" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8"/><path d="M8 11h2M14 11h2M8 16h2M14 16h2"/></symbol>
   <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></symbol>
@@ -684,8 +706,10 @@ body.locked .shell,body.locked .mnav{display:none!important}
     <div class="logo">CR</div>
     <button class="rbtn on" data-go="overview" aria-label="Overview">
       <svg class="ic"><use href="#i-home"/></svg><span class="tip">Overview</span></button>
-    <button class="rbtn" data-go="detail" aria-label="Detail">
-      <svg class="ic"><use href="#i-chart"/></svg><span class="tip">Detail</span></button>
+    <button class="rbtn" data-go="detail" aria-label="Sensor status">
+      <svg class="ic"><use href="#i-chart"/></svg><span class="tip">Sensor status</span></button>
+    <button class="rbtn" data-go="power" aria-label="Power">
+      <svg class="ic"><use href="#i-bolt"/></svg><span class="tip">Power</span></button>
     <button class="rbtn" data-go="control" aria-label="Control" style="display:none">
       <svg class="ic"><use href="#i-sliders"/></svg><span class="tip">Control</span></button>
     <button class="rbtn" data-go="calc" aria-label="Calculations">
@@ -733,17 +757,35 @@ body.locked .shell,body.locked .mnav{display:none!important}
 
         <div class="tiles" id="tileGrid"></div>
 
+        <div class="card pad pwcard" id="ovPower" style="margin-bottom:16px">
+          <div class="sect"><span>Power consumption</span>
+            <select id="ovPwPeriod" aria-label="Period for the power summary">
+              <option value="today">Today</option>
+              <option value="yesterday">Yesterday</option>
+              <option value="7d">Last 7 days</option>
+              <option value="30d">Last 30 days</option>
+              <option value="month">This month</option>
+              <option value="lastmonth">Last month</option>
+            </select></div>
+          <div class="pwlist" id="ovPwList"><div class="note">Loading…</div></div>
+          <div class="pwfoot">
+            <span class="note" id="ovPwNote" style="margin:0"></span>
+            <button class="btn sm" type="button" data-go="power">Open Power page</button>
+          </div>
+        </div>
+
         <div class="card pad">
           <div class="sect">Today so far</div>
           <table class="stats" id="todayTable"></table>
         </div>
+
       </section>
 
       <!-- ============ DETAIL ============ -->
       <section class="view" id="v-detail">
         <div class="toprow">
           <div>
-            <div class="h1"><span>Detail</span></div>
+            <div class="h1"><span>Sensor status</span></div>
             <p class="sub" id="dtSub">Ctrl + scroll to zoom, drag to pan, shift+drag to box-zoom.</p>
           </div>
           <div class="right">
@@ -788,6 +830,61 @@ body.locked .shell,body.locked .mnav{display:none!important}
         </div>
       </section>
 
+      <!-- ============ POWER ============ -->
+      <section class="view" id="v-power">
+        <div class="toprow">
+          <div>
+            <div class="h1"><span>Power</span></div>
+            <p class="sub">Solar plant (Deye), cold room (CORNTROL) and cool room energy meter. Energy is worked out from the power readings, so it is an estimate; the coverage column shows how much of the period has readings.</p>
+          </div>
+          <div class="right">
+            <span class="pill" id="pwPill">—</span>
+            <button class="btn sm wic" id="pwRefresh" type="button"><svg class="ic sm"><use href="#i-refresh"/></svg>Refresh</button>
+          </div>
+        </div>
+
+        <div class="sect">Right now</div>
+        <div class="pwnow" id="pwNow"></div>
+
+        <div class="toolbar">
+          <div><label for="pwPeriod">Period</label><select id="pwPeriod">
+            <option value="today">Today</option>
+            <option value="yesterday">Yesterday</option>
+            <option value="7d">Last 7 days</option>
+            <option value="30d">Last 30 days</option>
+            <option value="month">This month</option>
+            <option value="lastmonth">Last month</option>
+            <option value="custom">Choose dates…</option>
+          </select></div>
+          <div id="pwFromW" style="display:none"><label for="pwFrom">From</label><input type="date" id="pwFrom"></div>
+          <div id="pwToW" style="display:none"><label for="pwTo">To</label><input type="date" id="pwTo"></div>
+        </div>
+
+        <div class="reptiles" id="pwTiles"></div>
+
+        <div class="card pad" style="margin-bottom:16px">
+          <div class="sect">Energy by source</div>
+          <table class="stats" id="pwTable"></table>
+          <div class="note" id="pwNote" style="margin-top:11px"></div>
+        </div>
+
+        <div class="card ch pad" style="margin-bottom:16px">
+          <div class="sect">Power over the period</div>
+          <div class="cv" style="height:300px"><canvas id="pwLine"></canvas></div>
+        </div>
+        <div class="pwgrid">
+          <div class="card ch pad">
+            <div class="sect">Energy per day</div>
+            <div class="cv" style="height:260px"><canvas id="pwDays"></canvas></div>
+          </div>
+          <div class="card ch pad">
+            <div class="sect">Battery charge level</div>
+            <div class="cv" style="height:260px"><canvas id="pwSoc"></canvas></div>
+            <div class="note" id="pwSocNote" style="margin-top:8px"></div>
+          </div>
+        </div>
+      </section>
+
       <!-- ============ CALCULATIONS ============ -->
       <!-- ============ CONTROL ============ -->
       <section class="view" id="v-control">
@@ -805,7 +902,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
         <div class="toprow">
           <div>
             <div class="h1"><span>Calculations</span></div>
-            <p class="sub">Worked out from the readings loaded on the Detail page — change the time range there to cover a different period.</p>
+            <p class="sub">Worked out from the readings loaded on the Sensor status page — change the time range there to cover a different period.</p>
           </div>
           <div class="right">
             <span class="pill" id="calcPill">—</span>
@@ -929,7 +1026,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
         <div class="card pad" style="margin-bottom:16px">
           <div class="sect">On the charts</div>
           <div class="optrow">
-            <div class="opt"><label>Show limits on the Detail charts</label>
+            <div class="opt"><label>Show limits on the Sensor status charts</label>
               <div class="seg" id="alBands"><button data-v="0">Off</button><button class="on" data-v="1">On</button></div>
               <div class="note">Draws each limit as a dashed line and shades the area outside it.</div>
             </div>
@@ -937,9 +1034,9 @@ body.locked .shell,body.locked .mnav{display:none!important}
         </div>
 
         <div class="card pad">
-          <div class="sect">Breaches in the period shown on Detail</div>
+          <div class="sect">Breaches in the period shown on Sensor status</div>
           <table class="stats" id="alBreach"></table>
-          <div class="note" style="margin-top:11px">Worked out from the readings currently loaded on the Detail page — change the time range there to look further back.</div>
+          <div class="note" style="margin-top:11px">Worked out from the readings currently loaded on the Sensor status page — change the time range there to look further back.</div>
         </div>
       </section>
 
@@ -1203,7 +1300,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
             </div>
 
             <div class="setpane" id="sp-charts">
-              <div class="sethead"><h2>Charts</h2><p>How every line on the Detail page is drawn. Changes apply the moment you pick them.</p></div>
+              <div class="sethead"><h2>Charts</h2><p>How every line on the Sensor status page is drawn. Changes apply the moment you pick them.</p></div>
               <div class="card pad">
                 <div class="sect">Shape</div>
                 <div class="optrow">
@@ -1386,7 +1483,8 @@ body.locked .shell,body.locked .mnav{display:none!important}
 
 <nav class="mnav">
   <button class="on" data-go="overview"><svg class="ic sm"><use href="#i-home"/></svg>Overview</button>
-  <button data-go="detail"><svg class="ic sm"><use href="#i-chart"/></svg>Detail</button>
+  <button data-go="detail"><svg class="ic sm"><use href="#i-chart"/></svg>Sensors</button>
+  <button data-go="power"><svg class="ic sm"><use href="#i-bolt"/></svg>Power</button>
   <button data-go="control" style="display:none"><svg class="ic sm"><use href="#i-sliders"/></svg>Control</button>
   <button data-go="calc"><svg class="ic sm"><use href="#i-calc"/></svg>Calc</button>
   <button data-go="alarms"><svg class="ic sm"><use href="#i-bell"/></svg>Alarms<span class="mdot" id="mnavAlarm"></span></button>
@@ -1682,7 +1780,7 @@ var SPANS=[
   {id:'all',label:'All history',    ms:null}
 ];
 var LS='coolroom_v2';
-var PAGES=['overview','detail','control','calc','alarms','report','export','settings'];
+var PAGES=['overview','detail','power','control','calc','alarms','report','export','settings'];
 
 var S={
   page:'overview',
@@ -2306,6 +2404,7 @@ function go(page,quiet){
   document.body.classList.toggle('on-report',page==='report');   /* print styles apply to this page only */
   if(page==='report' && typeof repShow==='function' && ROOM) repShow();
   if(typeof ctlPage==='function') ctlPage(page==='control');
+  if(typeof pwPage==='function') pwPage(page);
 }
 Array.prototype.forEach.call(document.querySelectorAll('[data-go]'),function(b){
   b.onclick=function(){ go(b.dataset.go); };
@@ -2962,7 +3061,8 @@ async function loadRooms(){
     log('No room list from the server \u2014 showing the cool room only','w');
     d={rooms:[demoRooms().rooms[0]]};
   }
-  ROOMS=(d.rooms||[]).filter(function(r){ return r.available!==false; });
+  /* hidden rooms (the solar plant) feed the Power page only */
+  ROOMS=(d.rooms||[]).filter(function(r){ return r.available!==false && !r.hidden; });
   if(!ROOMS.length) throw new Error('the server reports no rooms');
   var want=ROOMS.filter(function(r){ return r.id===S.room; })[0];
   applyRoom(want||ROOMS[0]);
@@ -4281,7 +4381,7 @@ function renderDiff(){
   var h='<tr><th>Channel</th><th>Mean difference</th><th>Min</th><th>Max</th><th>Std dev</th><th>Pairs</th></tr>';
   if(!pairs.length){
     h+='<tr><td colspan="6" style="color:var(--tx3)">No rounds in this period contain both positions.</td></tr>';
-    if(note) note.textContent='Nothing to compare yet — widen the time range on the Detail page.';
+    if(note) note.textContent='Nothing to compare yet — widen the time range on the Sensor status page.';
   }else{
     var st=statsFor(pairs);
     usable.forEach(function(d){
@@ -4712,7 +4812,7 @@ function alBreachTable(){
   var hd='<tr><th>Channel</th><th>When</th><th>For</th><th>Worst</th></tr>';
   if(!out.length){
     tb.innerHTML=hd+'<tr><td colspan="4" style="color:var(--tx3)">'+
-      (alAnyOn()?'No breaches in the period shown on Detail.':'No limits set yet.')+'</td></tr>';
+      (alAnyOn()?'No breaches in the period shown on Sensor status.':'No limits set yet.')+'</td></tr>';
     return;
   }
   var h=hd;
@@ -4855,7 +4955,7 @@ function alSuggest(){
     if(did){ r.on=true; n++; }
   });
   alBuildRules(); save(); alRefresh(); rebuildSoon();
-  log('Suggested limits for '+n+' channels from the period on Detail','s');
+  log('Suggested limits for '+n+' channels from the period on Sensor status','s');
 }
 function alClear(){
   if(!ROOM) return;
@@ -5691,6 +5791,312 @@ async function autoSave(){
   }catch(e){ AUTO.sending=false; autoSay('Not sent — could not reach the server: '+e.message,'err'); }
   autoButtons();
 }
+/* ================= power ================= */
+/* The Power page and the Overview "Power consumption" card. Both read
+   /api/power/summary, which turns the logged power readings (Deye solar,
+   CORNTROL cold room, cool room energy meter) into kWh per source. Neither
+   depends on the room picked in the room dropdown. */
+var PW={period:'today', ovPeriod:'today', from:'', to:'', sum:null, ov:null,
+        charts:{}, seq:0, ovSeq:0, lastPage:0, lastOv:0};
+var PW_KEY='coolroom_power_v1';
+/* a fixed colour per source (light theme, dark theme), so a source keeps
+   its colour everywhere and no two sources share one */
+var PW_SRC={
+  solar_gen:{c:['#d08a00','#f2b544'], short:'Solar generated'},
+  plant_load:{c:['#4a4f8c','#a3a8e8'], short:'Plant load'},
+  grid_buy:{c:['#c8423b','#f07c74'], short:'Bought from grid'},
+  grid_sell:{c:['#1f8f6a','#5fd4a8'], short:'Fed into grid'},
+  batt_chg:{c:['#8a4fc2','#c79af0'], short:'Battery charge'},
+  batt_dis:{c:['#b0549a','#e59ad0'], short:'Battery discharge'},
+  corntrol:{c:['#1d7fbf','#6cc0f2'], short:'Cold room (CORNTROL)'},
+  coolroom:{c:['#2e9a4c','#7fd896'], short:'Cool room'}
+};
+function pwDark(){
+  var h=String(TH.panel||'#ffffff').replace('#','');
+  if(h.length!==6) return false;
+  var r=parseInt(h.substr(0,2),16), g=parseInt(h.substr(2,2),16), b=parseInt(h.substr(4,2),16);
+  return (0.299*r+0.587*g+0.114*b)<128;
+}
+var PW_OV=['solar_gen','plant_load','grid_buy','corntrol','coolroom'];
+
+function pwColor(id){ var s=PW_SRC[id]; return s?s.c[pwDark()?1:0]:TH.accent; }
+function pwLoad(){
+  try{
+    var o=JSON.parse(localStorage.getItem(PW_KEY)||'{}');
+    ['period','ovPeriod','from','to'].forEach(function(k){ if(typeof o[k]==='string') PW[k]=o[k]; });
+  }catch(e){}
+}
+function pwSave(){
+  try{ localStorage.setItem(PW_KEY,JSON.stringify({period:PW.period,ovPeriod:PW.ovPeriod,from:PW.from,to:PW.to})); }catch(e){}
+}
+function pwDay0(d){ var x=new Date(d); x.setHours(0,0,0,0); return x; }
+function pwRange(p){
+  var now=new Date(), d0=pwDay0(now), D=86400e3, f, t, label;
+  if(p==='yesterday'){ t=d0.getTime(); f=new Date(d0); f.setDate(f.getDate()-1); f=f.getTime(); label='yesterday'; }
+  else if(p==='7d'){ t=now.getTime(); f=t-7*D; label='the last 7 days'; }
+  else if(p==='30d'){ t=now.getTime(); f=t-30*D; label='the last 30 days'; }
+  else if(p==='month'){ f=new Date(now.getFullYear(),now.getMonth(),1).getTime(); t=now.getTime(); label='this month'; }
+  else if(p==='lastmonth'){ f=new Date(now.getFullYear(),now.getMonth()-1,1).getTime();
+                            t=new Date(now.getFullYear(),now.getMonth(),1).getTime(); label='last month'; }
+  else if(p==='custom' && PW.from && PW.to){
+    var a=PW.from.split('-'), b=PW.to.split('-');
+    f=new Date(+a[0],+a[1]-1,+a[2]).getTime(); t=new Date(+b[0],+b[1]-1,+b[2]+1).getTime();
+    if(t<f){ var z=f; f=t-D; t=z+D; }
+    label=PW.from+' to '+PW.to;
+  }
+  else { f=d0.getTime(); t=now.getTime(); label='today'; }
+  return {from:f,to:Math.min(t,now.getTime()),label:label};
+}
+async function pwFetch(r){
+  if(DEMO) throw new Error('demo');
+  var x=await fetch(apiBase()+'/api/power/summary?from='+Math.round(r.from)+'&to='+Math.round(r.to),{cache:'no-store'});
+  if(!x.ok) throw new Error('HTTP '+x.status);
+  return x.json();
+}
+async function pwRows(room,r,max){
+  if(DEMO) return [];
+  var x=await fetch(apiBase()+'/api/readings?room='+room+'&from='+Math.round(r.from)+'&to='+Math.round(r.to)+'&max='+(max||1500),{cache:'no-store'});
+  if(!x.ok) return [];
+  var d=await x.json();
+  return d.readings||[];
+}
+function pwSrc(sum,id){ return sum?(sum.sources||[]).filter(function(s){return s.id===id;})[0]:null; }
+function pwCov(c){
+  var p=Math.round((c||0)*100);
+  return '<span class="pwcov'+(p<50?' low':p<90?' mid':'')+'" title="Share of the period with readings">'+p+' %</span>';
+}
+function pwKwh(v){ return v==null?'—':(v>=100?fmt(v,0):v>=10?fmt(v,1):fmt(v,2)); }
+function pwNoFeed(msg){
+  return '<div class="note">'+msg+'</div>';
+}
+
+/* ---------- Overview card ---------- */
+async function ovPwLoad(force){
+  var host=$('ovPwList'); if(!host) return;
+  if(!force && Date.now()-PW.lastOv<55e3 && PW.ov) return;
+  PW.lastOv=Date.now();
+  var r=pwRange(PW.ovPeriod), seq=++PW.ovSeq, sum;
+  try{ sum=await pwFetch(r); }
+  catch(e){
+    if(seq!==PW.ovSeq) return;
+    host.innerHTML=pwNoFeed(DEMO?'Power figures need the live server.':'Cannot reach the power summary on the server ('+esc(e.message)+').');
+    setTx('ovPwNote',''); return;
+  }
+  if(seq!==PW.ovSeq) return;
+  PW.ov=sum;
+  var rows=PW_OV.map(function(id){ return pwSrc(sum,id); }).filter(Boolean);
+  var any=rows.some(function(s){ return s.points>0; });
+  if(!any){
+    host.innerHTML=pwNoFeed('No power readings for '+r.label+' yet. The server logs the solar and cold room feeds from the moment it is updated, so history starts then.');
+    setTx('ovPwNote',''); return;
+  }
+  host.innerHTML=rows.map(function(s){
+    var none=!s.points, extra='';
+    if(s.id==='corntrol' && s.compressor_on!=null) extra='compressor on '+fmt(s.compressor_on*100,0)+' % of the time';
+    if(s.cover<0.9 && !none) extra=(extra?extra+' · ':'')+'readings cover '+fmt(s.cover*100,0)+' %';
+    return '<div class="pwrow"><i style="background:'+pwColor(s.id)+'"></i>'+
+      '<span>'+esc((PW_SRC[s.id]||{}).short||s.label)+(none?'<small>no readings</small>':extra?'<small>'+extra+'</small>':'')+'</span>'+
+      '<b>'+(none?'—':pwKwh(s.kwh)+'<u>kWh</u>')+'</b></div>';
+  }).join('');
+  setTx('ovPwNote','Estimated from the power readings for '+r.label+'.');
+}
+
+/* ---------- Power page ---------- */
+function pwAge(ms,now,limit){
+  if(!ms) return '<small class="age old">no reading</small>';
+  var s=Math.max(0,(now-ms)/1000), txt;
+  txt = s<90 ? Math.round(s)+' s ago' : s<5400 ? Math.round(s/60)+' min ago' :
+        s<172800 ? Math.round(s/3600)+' h ago' : fmtDT(ms,false);
+  return '<small class="age'+(s>limit?' old':'')+'">'+txt+'</small>';
+}
+function pwTile(label,val,dec,unit,small){
+  return '<div class="reptile"><span>'+label+'</span><b>'+(val==null?'—':fmt(val,dec))+
+         (val==null||!unit?'':'<u>'+unit+'</u>')+'</b>'+(small||'')+'</div>';
+}
+function pwRenderNow(sum){
+  var n=sum.now||{}, now=sum.server_time||Date.now(), h='';
+  var so=n.solar, cn=n.corntrol, cr=n.coolroom;
+  if(so){
+    var a=pwAge(so.t,now,900);
+    h+=pwTile('Solar now',so.generationPower,0,'W',a);
+    h+=pwTile('Plant load now',so.consumptionPower,0,'W',a);
+    if(so.purchasePower!=null) h+=pwTile('From grid now',so.purchasePower,0,'W',a);
+    else if(so.gridPower!=null) h+=pwTile('Grid now',so.gridPower,0,'W',a);
+    if(so.batterySOC!=null) h+=pwTile('Battery level',so.batterySOC,0,'%',a);
+  } else h+=pwTile('Solar now',null,0,'','<small class="age old">no readings yet</small>');
+  if(cn){
+    var st=[];
+    if(cn.compressor!=null) st.push('compressor '+(cn.compressor?'on':'off'));
+    if(cn.insideTemp!=null) st.push(fmt(cn.insideTemp,1)+' °C inside');
+    h+=pwTile('Cold room (CORNTROL)',cn.power,0,'W',
+      (st.length?'<small>'+st.join(' · ')+'</small>':'')+pwAge(cn.t,now,300));
+  } else h+=pwTile('Cold room (CORNTROL)',null,0,'','<small class="age old">no readings yet</small>');
+  if(cr && cr.watt!=null) h+=pwTile('Cool room',cr.watt,0,'W',pwAge(cr.t,now,300));
+  $('pwNow').innerHTML=h;
+}
+function pwRenderTiles(sum,r){
+  var g=pwSrc(sum,'solar_gen'), l=pwSrc(sum,'plant_load'), b=pwSrc(sum,'grid_buy'),
+      c=pwSrc(sum,'corntrol'), k=pwSrc(sum,'coolroom'), h='';
+  function kt(label,s,small){
+    if(!s||!s.points) return pwTile(label,null,0,'','<small>no readings</small>');
+    return pwTile(label,s.kwh,s.kwh>=100?0:s.kwh>=10?1:2,'kWh',small||'');
+  }
+  h+=kt('Solar generated',g, g&&g.peak_w!=null?'<small>peak '+fmt(g.peak_w,0)+' W</small>':'');
+  h+=kt('Plant load',l);
+  h+=kt('Bought from grid',b);
+  if(l&&l.points&&b&&b.points&&l.kwh>0)
+    h+=pwTile('Load not from grid',Math.max(0,Math.min(100,(1-b.kwh/l.kwh)*100)),0,'%','<small>solar and battery share</small>');
+  h+=kt('Cold room (CORNTROL)',c, c&&c.compressor_on!=null?'<small>compressor on '+fmt(c.compressor_on*100,0)+' %</small>':'');
+  h+=kt('Cool room',k, k&&k.meter_kwh!=null?'<small>meter counter: '+pwKwh(k.meter_kwh)+' kWh</small>':'');
+  $('pwTiles').innerHTML=h;
+}
+function pwRenderTable(sum,r){
+  var h='<tr><th>Source</th><th>Energy (kWh)</th><th>Average (W)</th><th>Peak (W)</th><th>Coverage</th></tr>';
+  (sum.sources||[]).forEach(function(s){
+    if(!s.points && (s.id==='batt_chg'||s.id==='batt_dis'||s.id==='grid_sell')) return;
+    h+='<tr><td><span style="display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:8px;background:'+
+       pwColor(s.id)+'"></span>'+esc(s.label)+'</td>'+
+       (s.points ? '<td>'+pwKwh(s.kwh)+'</td><td>'+fmt(s.avg_w,0)+'</td><td>'+fmt(s.peak_w,0)+'</td><td>'+pwCov(s.cover)+'</td>'
+                 : '<td colspan="4" style="color:var(--tx3);font-weight:500">no readings in this period</td>')+'</tr>';
+  });
+  $('pwTable').innerHTML=h;
+  var f=sum.feeds;
+  setTx('pwNote','Period: '+r.label+' ('+fmtDT(sum.from,false)+' to '+fmtDT(sum.to,false)+'). '+
+    'Gaps longer than 15 min (solar) or 5 min (cold room, cool room) count as no data, not as zero. '+
+    (f ? 'Feed connection: '+(f.connected?'live':'down'+(f.error?' ('+f.error+')':''))+'.' : ''));
+}
+function pwKill(id){ if(PW.charts[id]){ try{PW.charts[id].destroy();}catch(e){} delete PW.charts[id]; } }
+function pwTickFmt(span){
+  return function(v){
+    var d=new Date(v);
+    return span>2*86400e3 ? pad(d.getDate())+'/'+pad(d.getMonth()+1)+(span<12*86400e3?' '+pad(d.getHours())+'h':'')
+                          : pad(d.getHours())+':'+pad(d.getMinutes());
+  };
+}
+function pwLineOpts(title,unit,dec,r){
+  var o=chartOpts({id:'pw',dec:dec,unit:unit,title:title});
+  o.plugins.zoom={zoom:{wheel:{enabled:false},pinch:{enabled:false},drag:{enabled:false}},pan:{enabled:false}};
+  o.plugins.legend={display:true,position:'top',align:'end',
+    labels:{boxWidth:11,boxHeight:11,usePointStyle:true,pointStyle:'line',
+            color:TH.tx2,font:{size:10.5*CH.fsk,weight:'600'},padding:10}};
+  o.plugins.tooltip.callbacks.title=function(i){ return i.length?fmtDT(i[0].parsed.x,false):''; };
+  o.scales.x.min=r.from; o.scales.x.max=r.to;
+  o.scales.x.ticks.callback=pwTickFmt(r.to-r.from);
+  o.scales.y.beginAtZero=true;
+  return o;
+}
+function pwSet(label,color,pts){
+  return {label:label,data:pts,borderColor:color,backgroundColor:color+'22',borderWidth:1.8,
+          pointRadius:0,pointHoverRadius:3,tension:.25,fill:false,spanGaps:false};
+}
+/* break a line where readings stop, so a gap is not drawn as a straight ramp */
+function pwPts(rows,key,gapMs){
+  var out=[], last=null;
+  /* the server thins long periods, which spreads readings further apart
+     than the feed's own gap; allow for that before calling it a gap */
+  if(rows.length>1) gapMs=Math.max(gapMs,3*(rows[rows.length-1].t-rows[0].t)/rows.length);
+  rows.forEach(function(x){
+    if(x[key]==null) return;
+    if(last!=null && x.t-last>gapMs) out.push({x:last+1,y:null});
+    out.push({x:x.t,y:x[key]}); last=x.t;
+  });
+  return out;
+}
+function pwDrawLine(r,so,cn,cr){
+  pwKill('line');
+  var cv=$('pwLine'); if(!cv||typeof Chart==='undefined') return;
+  var sets=[];
+  [['solar_gen','Solar','generationPower',so,900e3],['plant_load','Plant load','consumptionPower',so,900e3],
+   ['grid_buy','From grid','purchasePower',so,900e3],['corntrol','Cold room','power',cn,300e3],
+   ['coolroom','Cool room','watt',cr,300e3]].forEach(function(a){
+    var p=pwPts(a[3]||[],a[2],a[4]);
+    if(p.some(function(q){return q.y!=null;})) sets.push(pwSet(a[1],pwColor(a[0]),p));
+  });
+  PW.charts.line=new Chart(cv,{type:'line',data:{datasets:sets},options:pwLineOpts('Power','W',0,r)});
+}
+function pwDrawSoc(r,so){
+  pwKill('soc');
+  var cv=$('pwSoc'); if(!cv||typeof Chart==='undefined') return;
+  var p=pwPts(so||[],'batterySOC',900e3), has=p.some(function(q){return q.y!=null;});
+  setTx('pwSocNote',has?'':'The inverter reports no battery level for this period.');
+  var o=pwLineOpts('Battery','%',0,r); o.scales.y.max=100; o.plugins.legend.display=false;
+  PW.charts.soc=new Chart(cv,{type:'line',data:{datasets:has?[pwSet('Battery level',pwColor('batt_chg'),p)]:[]},options:o});
+}
+function pwDrawDays(sum){
+  pwKill('days');
+  var cv=$('pwDays'); if(!cv||typeof Chart==='undefined') return;
+  var days=sum.days||[];
+  var labels=days.map(function(d){ var p=d.day.split('-'); return p[2]+'/'+p[1]; });
+  var sets=[];
+  PW_OV.forEach(function(id){
+    var vals=days.map(function(d){ var v=d.kwh[id]; return v==null?null:v; });
+    if(!vals.some(function(v){return v;})) return;
+    var c=pwColor(id);
+    sets.push({label:PW_SRC[id].short,data:vals,backgroundColor:c+'cc',borderColor:c,borderWidth:1,
+               borderRadius:3,maxBarThickness:22});
+  });
+  PW.charts.days=new Chart(cv,{type:'bar',data:{labels:labels,datasets:sets},options:{
+    responsive:true,maintainAspectRatio:false,animation:false,
+    interaction:{mode:'index',intersect:false},
+    plugins:{legend:{display:true,position:'top',align:'end',
+               labels:{boxWidth:11,boxHeight:11,color:TH.tx2,font:{size:10.5*CH.fsk,weight:'600'},padding:10}},
+             tooltip:{backgroundColor:TH.panel2,borderColor:TH.line,borderWidth:1,titleColor:TH.tx2,bodyColor:TH.tx,
+                      padding:10,callbacks:{label:function(c){return c.dataset.label+': '+pwKwh(c.parsed.y)+' kWh';}}}},
+    scales:{x:{grid:{display:false},ticks:{color:TH.tick,font:axisFont(),maxRotation:0,autoSkip:true}},
+            y:{beginAtZero:true,grid:{color:gridClr('y')},ticks:{color:TH.tick,font:axisFont()},
+               title:{display:true,text:'Energy (kWh)',color:TH.tick,font:titleFont()}}}}});
+}
+async function pwShow(force){
+  if(!$('v-power')) return;
+  if(!force && Date.now()-PW.lastPage<55e3 && PW.sum) return;
+  PW.lastPage=Date.now();
+  var r=pwRange(PW.period), seq=++PW.seq, sum;
+  $('pwPill').textContent='Loading…';
+  try{ sum=await pwFetch(r); }
+  catch(e){
+    if(seq!==PW.seq) return;
+    $('pwPill').textContent=DEMO?'Demo':'Offline';
+    $('pwNow').innerHTML=pwNoFeed(DEMO?'Power figures need the live server.':'Cannot reach the power summary on the server ('+esc(e.message)+').');
+    $('pwTiles').innerHTML=''; $('pwTable').innerHTML=''; setTx('pwNote','');
+    return;
+  }
+  if(seq!==PW.seq) return;
+  PW.sum=sum;
+  pwRenderNow(sum); pwRenderTiles(sum,r); pwRenderTable(sum,r); pwDrawDays(sum);
+  $('pwPill').textContent='Updated '+fmtT(Date.now(),false);
+  var so=await pwRows('solar',r,1500), cn=await pwRows('corntrol',r,1500), cr=await pwRows('coolroom',r,1500);
+  if(seq!==PW.seq) return;
+  pwDrawLine(r,so,cn,cr); pwDrawSoc(r,so);
+}
+function pwSyncCustom(){
+  var c=PW.period==='custom';
+  $('pwFromW').style.display=c?'':'none'; $('pwToW').style.display=c?'':'none';
+  if(c && !PW.from){ var d=new Date(); PW.to=fmtDate(d); d.setDate(d.getDate()-6); PW.from=fmtDate(d); }
+  $('pwFrom').value=PW.from; $('pwTo').value=PW.to;
+}
+function wirePower(){
+  pwLoad();
+  var sel=$('pwPeriod'), ov=$('ovPwPeriod');
+  if(!sel) return;
+  sel.value=PW.period; if(sel.value!==PW.period){ PW.period='today'; sel.value='today'; }
+  ov.value=PW.ovPeriod; if(ov.value!==PW.ovPeriod){ PW.ovPeriod='today'; ov.value='today'; }
+  pwSyncCustom();
+  sel.onchange=function(){ PW.period=this.value; pwSyncCustom(); pwSave(); pwShow(true); };
+  $('pwFrom').onchange=function(){ PW.from=this.value; pwSave(); if(PW.from&&PW.to) pwShow(true); };
+  $('pwTo').onchange=function(){ PW.to=this.value; pwSave(); if(PW.from&&PW.to) pwShow(true); };
+  ov.onchange=function(){ PW.ovPeriod=this.value; pwSave(); ovPwLoad(true); };
+  $('pwRefresh').onclick=function(){ pwShow(true); };
+  setInterval(function(){
+    if(!S.started) return;
+    if(S.page==='power') pwShow(true);
+    else if(S.page==='overview') ovPwLoad(true);
+  },60e3);
+}
+function pwPage(page){
+  if(!S.started) return;
+  if(page==='power') pwShow(true);
+  if(page==='overview') ovPwLoad(false);
+}
 /* ================= boot ================= */
 loadSwatches();
 buildThemeGrid(); buildColourRows(); wireColourButtons(); wireSets(); renderSets();
@@ -5699,6 +6105,7 @@ load();
 bootUI();
 wireAlarms();
 wireReport();
+wirePower();
 exEveryHint();
 setTab(S.stab||'connection');
 $('selSpan').value=S.span; $('selFrom').value=S.from; $('selTo').value=S.to;
@@ -5733,6 +6140,7 @@ async function startApp(){
   await loadDays();
   await refresh();
   if(S.page==='report') repShow();
+  if(S.page==='power') pwShow(true); else ovPwLoad(true);
   setTimeout(resizeCharts,80);
   setTimeout(drawChPrev,220);
 }
