@@ -1587,11 +1587,21 @@ function posLabel(p){ return (POS?POS.label:'Position')+' '+p; }
    user can tick any channel. Axes are grouped by unit, never more than three
    on screen at once. */
 var ROOM_COMBO_DEFAULT=[], COMBO_PICK={}, COMBO_EXTRA=[];
+/* lines hidden from a chart by clicking its legend: HIDE[room]['T|T_fan']=true */
+var HIDE={};
+function hideKey(chart,k){ return chart+'|'+k; }
+function isHidden(chart,k){ return !!(ROOM && HIDE[ROOM.id] && HIDE[ROOM.id][hideKey(chart,k)]); }
+function setHidden(chart,k,on){
+  if(!ROOM) return;
+  var h=HIDE[ROOM.id]=HIDE[ROOM.id]||{};
+  if(on) h[hideKey(chart,k)]=true; else delete h[hideKey(chart,k)];
+}
 var AXIS_MAX=3;
 function comboKeys(){
   if(!ROOM) return [];
   var pick=COMBO_PICK[ROOM.id];
-  var want = pick && pick.length ? pick : ROOM_COMBO_DEFAULT;
+  /* never chosen -> the room's suggested set; chosen, even if empty -> exactly that */
+  var want = Array.isArray(pick) ? pick : ROOM_COMBO_DEFAULT;
   return want.filter(function(k){ return KEYS.indexOf(k)>=0; });
 }
 function shortFor(k){
@@ -2480,14 +2490,24 @@ function buildCharts(){
   if(!GROUPS.length) return;
 
   if(S.meas==='combo'){
-    if(!COMBO.length){ host.innerHTML='<div class="card pad"><div class="note">This room has no combined view.</div></div>'; return; }
+    if(!COMBO.length){
+      if(!ROOM_COMBO_DEFAULT.length){ host.innerHTML='<div class="card pad"><div class="note">This room has no combined view.</div></div>'; return; }
+      host.innerHTML='<div class="card pad"><div class="note">Nothing is ticked for the combined chart. '+
+        'Tick channels in <b>Settings \u2192 Charts \u2192 Combined chart lines</b>, or</div>'+
+        '<div style="margin-top:11px"><button class="btn sm" type="button" id="comboRestore">Use the suggested set</button></div></div>';
+      $('comboRestore').onclick=function(){
+        COMBO_PICK[ROOM.id]=ROOM_COMBO_DEFAULT.slice();
+        buildCombo(); buildSeriesRows(); save(); rebuildSoon();
+      };
+      return;
+    }
     var g={id:'combo',title:'All measurements',unit:String(COMBO_AXES.length)+' scales',
            cls:'temp',icon:'i-layers',dec:2};
     var card=el('div','card ch');
     card.innerHTML=cardShell(g,chartHeight(true), !CH.legend ? '' :
       COMBO.map(function(c,i){
-        return '<button type="button" data-series="'+i+'" title="Click to hide or show this line">'+
-          lineSwatch(c.k)+c.short+'</button>';
+        return '<button type="button" data-series="'+i+'" title="Click to hide or show this line"'+
+          (isHidden('combo',c.k)?' class="off"':'')+'>'+lineSwatch(c.k)+c.short+'</button>';
       }).join(''));
     host.appendChild(card);
     S.charts.combo=new Chart($('c-combo'),{
@@ -2504,6 +2524,7 @@ function buildCharts(){
       })},
       options:comboOpts()
     });
+    COMBO.forEach(function(c,i){ if(isHidden('combo',c.k)) S.charts.combo.setDatasetVisibility(i,false); });
     Array.prototype.forEach.call(card.querySelectorAll('[data-series]'),function(btn){
       btn.onclick=function(){
         var c=S.charts.combo, i=+btn.dataset.series;
@@ -2511,6 +2532,7 @@ function buildCharts(){
         var vis=c.isDatasetVisible(i);
         c.setDatasetVisibility(i,!vis);
         btn.classList.toggle('off',vis);
+        setHidden('combo',COMBO[i].k,vis); save();
         c.update('none');
       };
     });
@@ -2526,7 +2548,8 @@ function buildCharts(){
     var lines=plotLines(g);
     var legend = !CH.legend ? '' :
       lines.map(function(ln,i){
-        return '<span><i style="background:'+serColor(i)+'"></i>'+ln.label+'</span>';
+        return '<button type="button" data-line="'+i+'" title="Click to hide or show this line"'+
+          (isHidden(g.id,ln.k)?' class="off"':'')+'><i style="background:'+serColor(i)+'"></i>'+ln.label+'</button>';
       }).join('')+
       '<span id="cmpLg-'+g.id+'" style="display:none"><i class="dash"></i>earlier</span>';
     card.innerHTML=cardShell(g,tall,legend);
@@ -2536,9 +2559,25 @@ function buildCharts(){
     var opts=chartOpts(g);
     opts.plugins.alBands={bands:alBandsFor(g)};
     if(g.state) stateChart(g,lines,sets,opts);
+    var hid=lines.map(function(ln){ return isHidden(g.id,ln.k); });
+    sets.forEach(function(d,j){ if(hid[j % lines.length]) d.hidden=true; });
     S.charts[g.id]=new Chart($('c-'+g.id),{
       type:chartKind(), data:{datasets:sets}, options:opts, plugins:[alBandPlugin]
     });
+    (function(g,lines,card){
+      Array.prototype.forEach.call(card.querySelectorAll('[data-line]'),function(btn){
+        btn.onclick=function(){
+          var c=S.charts[g.id], i=+btn.dataset.line, n=lines.length;
+          if(!c) return;
+          var show=!c.isDatasetVisible(i);
+          c.setDatasetVisibility(i,show);
+          if(c.data.datasets[n+i]) c.setDatasetVisibility(n+i,show);   /* its "earlier" twin too */
+          btn.classList.toggle('off',!show);
+          setHidden(g.id,lines[i].k,!show); save();
+          c.update('none');
+        };
+      });
+    })(g,lines,card);
   });
 }
 
@@ -3582,7 +3621,7 @@ function save(){
     api:$('api').value, poll:$('poll').value, maxpts:$('maxpts').value,
     stale:$('staleAfter').value, stab:S.stab, meas:S.meas, cmp:S.cmp,
     span:S.span, date:S.date, from:S.from, to:S.to,
-    ch:CH, ty:TY, cs:CS, room:S.room, diag:S.diag, pos:S.pos, dots:S.dots, pick:COMBO_PICK, calc:CALC,
+    ch:CH, ty:TY, cs:CS, room:S.room, diag:S.diag, pos:S.pos, dots:S.dots, pick:COMBO_PICK, pickv:2, hide:HIDE, calc:CALC,
     al:AL, alui:AL_UI,
     exEvery:exEveryStep(), exHow:exEveryHow()})); }catch(e){}
 }
@@ -3629,7 +3668,15 @@ function load(){
       if(c.alui.which==='err'||c.alui.which==='all') AL_UI.which=c.alui.which;
     }
     if(c.pick && typeof c.pick==='object') Object.keys(c.pick).forEach(function(rid){
-      if(Array.isArray(c.pick[rid])) COMBO_PICK[rid]=c.pick[rid].slice();
+      if(!Array.isArray(c.pick[rid])) return;
+      /* before pickv 2 an empty list meant "the suggested set" */
+      if(!c.pickv && !c.pick[rid].length) return;
+      COMBO_PICK[rid]=c.pick[rid].slice();
+    });
+    if(c.hide && typeof c.hide==='object') Object.keys(c.hide).forEach(function(rid){
+      var h=c.hide[rid]; if(!h || typeof h!=='object') return;
+      HIDE[rid]={};
+      Object.keys(h).forEach(function(k){ if(h[k]===true) HIDE[rid][k]=true; });
     });
     if(c.room) S.room=c.room;
     if(c.pos!=null) S.pos=String(c.pos);
@@ -4007,7 +4054,7 @@ function buildSeriesRows(){
 function comboAxisNote(){
   var n=$('comboAxisNote'); if(!n) return;
   var picked=comboKeys().length, drawn=COMBO.length;
-  if(!picked){ n.innerHTML='<b>Nothing ticked.</b> The combined chart falls back to the suggested set.'; return; }
+  if(!picked){ n.innerHTML='<b>Nothing ticked.</b> The combined chart stays empty until you tick a channel.'; return; }
   var axes=COMBO_AXES.map(function(a){ return a.unit||'no unit'; });
   var txt='Drawing <b>'+drawn+'</b> line'+(drawn===1?'':'s')+' on '+axes.length+
           (axes.length===1?' scale':' scales')+' ('+axes.join(', ')+').';
@@ -4119,7 +4166,7 @@ function wireSeries(){
   var a=$('csAll');
   if(a) a.onclick=function(){ setPick(DEFS.map(function(d){return d.k;}),'All channels ticked'); };
   var n=$('csNone');
-  if(n) n.onclick=function(){ setPick([],'Back to the suggested set'); };
+  if(n) n.onclick=function(){ setPick([],'All channels unticked'); };
   var df=$('csDefault');
   if(df) df.onclick=function(){ setPick(ROOM_COMBO_DEFAULT.slice(),'Suggested set restored'); };
   var r=$('csReset');
