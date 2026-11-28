@@ -46,6 +46,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 COOLROOM_DIR = os.environ.get("COOLROOM2_DATA", "/var/snap/node-red/common/Cool-Room/log")
 GAS_DIR      = os.environ.get("GAS_DATA",      "/var/snap/node-red/common/Mitr_Phol_Gas_Sensor")
+# Deye solar and the CORNTROL cold room arrive only as MQTT messages (Node-RED
+# keeps no file of them), so this server writes its own daily files for them.
+FEED_DIR     = os.environ.get("COOLROOM_FEEDS", os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"))
+SOLAR_DIR    = os.path.join(FEED_DIR, "solar")
+CORNTROL_DIR = os.path.join(FEED_DIR, "corntrol")
 
 
 def ch(key, col, label, unit, dec=2, **kw):
@@ -267,6 +272,83 @@ ROOMS = [
             ],
         },
     },
+    {
+        "id": "corntrol",
+        "name": "Cold room (CORNTROL)",
+        "short": "CORNTROL",
+        "dir": CORNTROL_DIR,
+        "re": re.compile(r"^corntrol_(\d{4}-\d{2}-\d{2})\.csv$"),
+        # written by FeedLogger from topic Coldroom_Corntrol_V1 (Node-RED polls api.corntrol.com)
+        "feed": {"topic": "Coldroom_Corntrol_V1", "prefix": "corntrol"},
+        "channels": [
+            ch("insideTemp", "insideTemp", "Inside temperature", "\u00b0C", 1),
+            ch("evapCoil",   "evapCoil",   "Evaporator coil",    "\u00b0C", 1),
+            ch("probe1",     "probe1",     "Probe 1",            "\u00b0C", 1),
+            ch("probe2",     "probe2",     "Probe 2",            "\u00b0C", 1),
+            ch("setPoint",   "setPoint",   "Set point",          "\u00b0C", 1, meta=True),
+            ch("power",      "power",      "Power",              "W", 0),
+            ch("voltage",    "voltage",    "Voltage",            "V", 1),
+            ch("current",    "current",    "Current",            "A", 2),
+            ch("compressor", "compressor", "Compressor", "", 0, state=True),
+            ch("fan",        "fan",        "Fan",        "", 0, state=True),
+            ch("defrost",    "defrost",    "Defrost",    "", 0, state=True),
+            ch("door",       "door",       "Door",       "", 0, state=True, on="Open", off="Closed"),
+            ch("light",      "light",      "Light",      "", 0, state=True),
+            ch("powerOn",    "powerOn",    "Unit power", "", 0, state=True),
+            ch("alarm",      "alarm",      "Alarm",      "", 0, state=True, on="Alarm", off="OK"),
+            ch("rssi",       "rssi",       "Wi-Fi signal", "dBm", 0, meta=True),
+        ],
+        "groups": [
+            {"id": "CT", "title": "Temperature", "short": "Temp", "unit": "\u00b0C", "dec": 1,
+             "icon": "i-temp", "cls": "temp",
+             "series": [{"k": "insideTemp", "label": "Inside"}, {"k": "evapCoil", "label": "Evap. coil"},
+                        {"k": "probe1", "label": "Probe 1"}, {"k": "probe2", "label": "Probe 2"},
+                        {"k": "setPoint", "label": "Set point"}]},
+            {"id": "CP", "title": "Power", "short": "Power", "unit": "W", "dec": 0,
+             "icon": "i-flame", "cls": "gas1", "series": [{"k": "power", "label": "Power"}]},
+            {"id": "CV", "title": "Voltage", "short": "Volt", "unit": "V", "dec": 1,
+             "icon": "i-flame", "cls": "gas4", "diag": True, "series": [{"k": "voltage", "label": "Voltage"}]},
+            {"id": "CA", "title": "Current", "short": "Amp", "unit": "A", "dec": 2,
+             "icon": "i-flame", "cls": "gas4", "diag": True, "series": [{"k": "current", "label": "Current"}]},
+            {"id": "CS", "title": "Compressor, fan, defrost, door", "short": "Equipment", "unit": "", "dec": 0,
+             "icon": "i-sliders", "cls": "gas3", "state": True,
+             "series": [{"k": "compressor", "label": "Compressor"}, {"k": "fan", "label": "Fan"},
+                        {"k": "defrost", "label": "Defrost"}, {"k": "door", "label": "Door"},
+                        {"k": "light", "label": "Light"}, {"k": "powerOn", "label": "Unit power"},
+                        {"k": "alarm", "label": "Alarm"}]},
+            {"id": "CR", "title": "Wi-Fi signal", "short": "Wi-Fi", "unit": "dBm", "dec": 0,
+             "icon": "i-wind", "cls": "vel", "diag": True, "series": [{"k": "rssi", "label": "RSSI"}]},
+        ],
+    },
+    {
+        "id": "solar",
+        "name": "Solar (Deye)",
+        "short": "Solar",
+        "hidden": True,                  # shown on the Power page, not in the room list
+        "dir": SOLAR_DIR,
+        "re": re.compile(r"^solar_(\d{4}-\d{2}-\d{2})\.csv$"),
+        "feed": {"topic": "Solar_Deye_Station_V1", "prefix": "solar"},
+        "channels": [
+            ch("generationPower",  "generationPower",  "Solar generation", "W", 0),
+            ch("consumptionPower", "consumptionPower", "Plant load",       "W", 0),
+            ch("gridPower",        "gridPower",        "Grid",             "W", 0),
+            ch("purchasePower",    "purchasePower",    "Grid purchase",    "W", 0),
+            ch("wirePower",        "wirePower",        "Grid feed-in",     "W", 0),
+            ch("batteryPower",     "batteryPower",     "Battery",          "W", 0),
+            ch("chargePower",      "chargePower",      "Battery charge",   "W", 0),
+            ch("dischargePower",   "dischargePower",   "Battery discharge","W", 0),
+            ch("batterySOC",       "batterySOC",       "Battery charge level", "%", 0),
+            ch("irradiateIntensity","irradiateIntensity","Irradiance",    "W/m\u00b2", 0),
+        ],
+        "groups": [
+            {"id": "SP", "title": "Power", "short": "Power", "unit": "W", "dec": 0,
+             "icon": "i-flame", "cls": "gas1",
+             "series": [{"k": "generationPower", "label": "Solar"}, {"k": "consumptionPower", "label": "Load"},
+                        {"k": "purchasePower", "label": "Grid purchase"}, {"k": "batteryPower", "label": "Battery"}]},
+            {"id": "SB", "title": "Battery charge level", "short": "SOC", "unit": "%", "dec": 0,
+             "icon": "i-flame", "cls": "gas4", "series": [{"k": "batterySOC", "label": "SOC"}]},
+        ],
+    },
 ]
 
 BY_ID = {r["id"]: r for r in ROOMS}
@@ -464,6 +546,7 @@ def room_public(room):
         "available": os.path.isdir(room["dir"]),
         "channels": [{k: v for k, v in c.items() if k not in ("col", "esp")} for c in room["channels"]],
         "control": bool(room.get("control")),
+        "hidden": bool(room.get("hidden")),
         "groups": room["groups"],
         "combo": room.get("combo"),
         "position": room.get("position"),
@@ -988,6 +1071,222 @@ def set_password_cli():
     return 0
 
 
+# ==========================================================================
+# FEEDS — Deye solar and the CORNTROL cold room, logged to daily CSV files
+# ==========================================================================
+def _feed_cell(v, state=False):
+    """One JSON value as a CSV cell: booleans 1/0, null empty, text only for on/off."""
+    if v is None:
+        return ""
+    if isinstance(v, bool):
+        return "1" if v else "0"
+    if isinstance(v, (int, float)):
+        return "" if v != v else repr(float(v)) if isinstance(v, float) else str(v)
+    s = str(v).strip()
+    try:
+        float(s)
+        return s
+    except ValueError:
+        pass
+    if state:
+        return "0" if s.lower() in ("", "0", "false", "off", "no", "none", "ok", "normal") else "1"
+    return ""
+
+
+def _parse_ts(ts):
+    try:
+        d = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+        return d if d.tzinfo else d.replace(tzinfo=TZ)
+    except (ValueError, TypeError):
+        return None
+
+
+class FeedLogger:
+    """Subscribes to the JSON feeds and appends one row per new message.
+
+    Both topics are retained, so every reconnect hands back the last message
+    again; a row is written only when its 'ts' differs from the last one."""
+
+    def __init__(self, rooms):
+        self.rooms = {r["feed"]["topic"]: r for r in rooms}
+        self.last = {}
+        self.rows = {}
+        self.lock = threading.Lock()
+        self.mqtt = Mqtt(MQTT_HOST, MQTT_PORT, list(self.rooms), self.on_message)
+
+    def _prime(self, room):
+        days = list_days(room)
+        if not days:
+            return
+        path = files_for(room)[days[-1]][-1]
+        try:
+            with open(path, newline="", encoding="utf-8-sig", errors="replace") as fh:
+                rows = list(csv.reader(fh))
+            if len(rows) > 1 and rows[0] and rows[0][-1] == "ts":
+                self.last[room["feed"]["topic"]] = rows[-1][-1]
+        except OSError:
+            pass
+
+    def start(self):
+        for r in self.rooms.values():
+            os.makedirs(r["dir"], exist_ok=True)
+            self._prime(r)
+        self.mqtt.start()
+
+    def on_message(self, topic, payload):
+        room = self.rooms.get(topic)
+        if not room:
+            return
+        try:
+            d = json.loads(payload)
+        except ValueError:
+            return
+        if not isinstance(d, dict):
+            return
+        when = _parse_ts(d.get("ts")) or datetime.now(TZ)
+        key = str(d.get("ts") or when.isoformat())
+        local = when.astimezone(TZ)
+        day = local.strftime("%Y-%m-%d")
+        cols = [c["col"] for c in room["channels"]]
+        row = [day, local.strftime("%H:%M:%S")] + \
+              [_feed_cell(d.get(c["col"]), c.get("state")) for c in room["channels"]] + [key]
+        path = os.path.join(room["dir"], f"{room['feed']['prefix']}_{day}.csv")
+        with self.lock:
+            if self.last.get(topic) == key:
+                return
+            self.last[topic] = key
+            new = not os.path.exists(path)
+            with open(path, "a", newline="", encoding="utf-8") as fh:
+                w = csv.writer(fh)
+                if new:
+                    w.writerow(["date", "time"] + cols + ["ts"])
+                w.writerow(row)
+            self.rows[topic] = self.rows.get(topic, 0) + 1
+
+    def status(self):
+        return {"connected": self.mqtt.connected, "error": self.mqtt.error,
+                "rows_written": dict(self.rows)}
+
+
+FEEDS = None
+
+
+# ==========================================================================
+# POWER — energy per source over a period, from the logged power readings
+# ==========================================================================
+# gap: the longest silence (s) still bridged; a longer gap counts as no data,
+# never as zero, so a feed that stops does not invent or lose energy
+POWER_SOURCES = [
+    {"id": "solar_gen",  "label": "Solar generation",       "room": "solar",    "key": "generationPower",  "kind": "gen",  "gap": 900},
+    {"id": "plant_load", "label": "Plant load (Deye)",      "room": "solar",    "key": "consumptionPower", "kind": "use",  "gap": 900},
+    {"id": "grid_buy",   "label": "Bought from grid",       "room": "solar",    "key": "purchasePower",    "kind": "grid", "gap": 900},
+    {"id": "grid_sell",  "label": "Fed into grid",          "room": "solar",    "key": "wirePower",        "kind": "grid", "gap": 900},
+    {"id": "batt_chg",   "label": "Battery charge",         "room": "solar",    "key": "chargePower",      "kind": "batt", "gap": 900},
+    {"id": "batt_dis",   "label": "Battery discharge",      "room": "solar",    "key": "dischargePower",   "kind": "batt", "gap": 900},
+    {"id": "corntrol",   "label": "Cold room (CORNTROL)",   "room": "corntrol", "key": "power",            "kind": "use",  "gap": 300},
+    {"id": "coolroom",   "label": "Cool room (energy meter)", "room": "coolroom", "key": "watt",           "kind": "use",  "gap": 300},
+]
+
+
+def _rows_between(room, frm, to):
+    out = []
+    for day in days_between(room, frm, to):
+        for r in load_day(room, day):
+            if frm <= r["t"] <= to:
+                out.append(r)
+    out.sort(key=lambda r: r["t"])
+    return out
+
+
+def _day_of(ms):
+    return datetime.fromtimestamp(ms / 1000, TZ).strftime("%Y-%m-%d")
+
+
+def integrate(rows, key, gap_s):
+    """Trapezoid energy. -> (Wh, seconds covered, peak W, n points, {day: [Wh, s]})"""
+    pts = [(r["t"], max(0.0, r[key])) for r in rows if r.get(key) is not None]
+    wh, cov, per = 0.0, 0.0, {}
+    for (t1, v1), (t2, v2) in zip(pts, pts[1:]):
+        dt = (t2 - t1) / 1000
+        if dt <= 0 or dt > gap_s:
+            continue
+        e = (v1 + v2) / 2 * dt / 3600
+        wh += e
+        cov += dt
+        d = per.setdefault(_day_of(t1), [0.0, 0.0])
+        d[0] += e
+        d[1] += dt
+    peak = max((v for _, v in pts), default=None)
+    return wh, cov, peak, len(pts), per
+
+
+def on_share(rows, key, gap_s):
+    """Fraction of covered time a 0/1 channel was on."""
+    pts = [(r["t"], r[key]) for r in rows if r.get(key) is not None]
+    on = tot = 0.0
+    for (t1, v1), (t2, _) in zip(pts, pts[1:]):
+        dt = (t2 - t1) / 1000
+        if 0 < dt <= gap_s:
+            tot += dt
+            if v1:
+                on += dt
+    return (on / tot) if tot else None
+
+
+def power_summary(frm, to):
+    now = int(datetime.now(timezone.utc).timestamp() * 1000)
+    to = min(to, now)
+    if to <= frm:
+        to = frm + 1
+    span = (to - frm) / 1000
+    rows = {rid: _rows_between(BY_ID[rid], frm, to) for rid in ("solar", "corntrol", "coolroom")
+            if rid in BY_ID and os.path.isdir(BY_ID[rid]["dir"])}
+
+    # every local day the period touches, each clipped to the period
+    days, cur = [], datetime.fromtimestamp(frm / 1000, TZ).date()
+    last = datetime.fromtimestamp((to - 1) / 1000, TZ).date()
+    while cur <= last and len(days) < 400:
+        d0 = int(datetime(cur.year, cur.month, cur.day, tzinfo=TZ).timestamp() * 1000)
+        d1 = d0 + 86400_000
+        days.append({"day": cur.isoformat(), "span_s": (min(d1, to) - max(d0, frm)) / 1000, "kwh": {}, "cover": {}})
+        cur += timedelta(days=1)
+    by_day = {d["day"]: d for d in days}
+
+    sources = []
+    for src in POWER_SOURCES:
+        rr = rows.get(src["room"])
+        if rr is None:
+            continue
+        wh, cov, peak, n, per = integrate(rr, src["key"], src["gap"])
+        out = {k: src[k] for k in ("id", "label", "room", "key", "kind")}
+        out.update({"kwh": round(wh / 1000, 3), "points": n,
+                    "cover": round(min(1.0, cov / span), 4) if span else 0,
+                    "avg_w": round(wh / (cov / 3600), 1) if cov else None,
+                    "peak_w": round(peak, 1) if peak is not None else None})
+        if src["id"] == "corntrol":
+            share = on_share(rr, "compressor", src["gap"])
+            out["compressor_on"] = round(share, 4) if share is not None else None
+        if src["id"] == "coolroom":
+            k = [r["kwh"] for r in rr if r.get("kwh") is not None]
+            out["meter_kwh"] = round(k[-1] - k[0], 3) if len(k) > 1 and k[-1] >= k[0] else None
+        for day, (e, s) in per.items():
+            if day in by_day:
+                dd = by_day[day]
+                dd["kwh"][src["id"]] = round(e / 1000, 3)
+                dd["cover"][src["id"]] = round(min(1.0, s / dd["span_s"]), 4) if dd["span_s"] else 0
+        sources.append(out)
+
+    latest_now = {}
+    for rid in ("solar", "corntrol", "coolroom"):
+        if rid in BY_ID and os.path.isdir(BY_ID[rid]["dir"]):
+            r = latest(BY_ID[rid])
+            if r:
+                latest_now[rid] = r
+    return {"from": frm, "to": to, "sources": sources, "days": days,
+            "now": latest_now, "server_time": now,
+            "feeds": FEEDS.status() if FEEDS else None}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "rooms/2.0"
 
@@ -1050,6 +1349,18 @@ class Handler(BaseHTTPRequestHandler):
                     "fields": [c["key"] for c in room["channels"]],
                     "readings": rows, "server_time": now,
                 })
+
+            if path == "/api/power/summary":
+                now = int(datetime.now(timezone.utc).timestamp() * 1000)
+                try:
+                    to_ms = int(float(q.get("to", [now])[0]))
+                    frm   = int(float(q.get("from", [to_ms - 86400_000])[0]))
+                except ValueError:
+                    return self._json({"error": "from and to must be numbers"}, 400)
+                if frm > to_ms:
+                    frm, to_ms = to_ms, frm
+                frm = max(frm, to_ms - 400 * 86400_000)
+                return self._json(power_summary(frm, to_ms))
 
             if path == "/api/control/auto":
                 room = pick_room(q)
@@ -1157,8 +1468,14 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
+    global FEEDS
     if "--set-control-password" in sys.argv:
         sys.exit(set_password_cli())
+    feed_rooms = [r for r in ROOMS if r.get("feed")]
+    if feed_rooms and os.environ.get("COOLROOM_FEEDS_OFF") != "1":
+        FEEDS = FeedLogger(feed_rooms)
+        FEEDS.start()
+        print(f"  feeds     {', '.join(r['feed']['topic'] for r in feed_rooms)} -> {FEED_DIR}", flush=True)
     live = [r for r in ROOMS if os.path.isdir(r["dir"])]
     if not live:
         sys.stderr.write("none of the data folders exist:\n" +
