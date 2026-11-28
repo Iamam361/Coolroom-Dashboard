@@ -116,6 +116,40 @@
   .log-b .g{color:var(--ok)}
   .empty{color:var(--tx3);font-style:italic}
   footer{margin-top:16px;font-size:11.5px;color:var(--tx3);text-align:center;line-height:1.8}
+
+  /* ===== view tabs ===== */
+  .tabs{display:flex;gap:6px;margin-bottom:16px;border-bottom:1px solid var(--line);padding-bottom:0}
+  .tabs button{background:none;border:none;border-bottom:2px solid transparent;color:var(--tx2);
+    font-size:13.5px;font-weight:600;padding:9px 16px;cursor:pointer;border-radius:0;margin-bottom:-1px}
+  .tabs button:hover{color:var(--tx)}
+  .tabs button.on{color:#58a6ff;border-bottom-color:#58a6ff}
+  .view{display:none}
+  .view.on{display:block}
+  /* ===== power view ===== */
+  .pw-sum{margin-bottom:16px}
+  .pw-sum-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border-bottom:1px solid var(--line)}
+  .pw-sum-h b{font-size:13.5px}
+  .pw-sum-h select{background:var(--panel2,#161b22);color:var(--tx);border:1px solid var(--line);
+    border-radius:7px;padding:5px 9px;font-size:12.5px}
+  .pw-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line)}
+  .pw-cell{background:var(--panel);padding:13px 14px}
+  .pw-cell .l{font-size:11px;color:var(--tx3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:5px}
+  .pw-cell .v{font-size:23px;font-weight:700;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+  .pw-cell .v .u{font-size:12.5px;font-weight:500;color:var(--tx2);margin-left:3px;letter-spacing:0}
+  .pw-cell .s{font-size:11px;color:var(--tx3);margin-top:4px}
+  .pw-note{font-size:11.5px;color:var(--tx3);padding:9px 14px;border-top:1px solid var(--line)}
+
+  .sec-h{font-size:12px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;
+    color:var(--tx3);margin:4px 0 10px}
+  .states{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px;margin-bottom:16px}
+  .chip{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .chip .n{font-size:11px;color:var(--tx3);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px}
+  .chip .s{display:flex;align-items:center;gap:7px;font-size:13.5px;font-weight:600}
+  .chip .s i{width:9px;height:9px;border-radius:50%;background:#3a4452;display:inline-block;flex:none}
+  .chip.on .s i{background:#34d399;box-shadow:0 0 7px #34d39988}
+  .chip.on .s{color:#34d399}
+  .chip.warn .s i{background:#f87171;box-shadow:0 0 7px #f8717188}
+  .chip.warn .s{color:#f87171}
   @media(max-width:600px){body{padding:12px}.m-v{font-size:25px}.cv{height:170px}}
 </style>
 </head>
@@ -165,6 +199,14 @@
           <label>Topic</label>
           <input id="topic" value="Sensor_THV_Cool_Room_V1">
         </div>
+        <div>
+          <label>Power topic (Deye solar)</label>
+          <input id="topicPw" value="Solar_Deye_Station_V1">
+        </div>
+        <div>
+          <label>Cold room topic (CORNTROL)</label>
+          <input id="topicCr" value="Coldroom_Corntrol_V1">
+        </div>
       </div>
       <label class="chk"><input type="checkbox" id="auto" checked> Connect automatically when the page opens, and reconnect if the link drops</label>
       <label class="chk"><input type="checkbox" id="persist" checked> Keep history in this browser so it survives a reload</label>
@@ -177,6 +219,12 @@
     </div>
   </div>
 
+  <div class="tabs">
+    <button id="tabSensor" class="on">Sensor status</button>
+    <button id="tabPower">Power</button>
+  </div>
+
+  <div class="view on" id="viewSensor">
   <div class="metrics" id="metrics"></div>
   <div class="deltas" id="deltas"></div>
 
@@ -202,12 +250,53 @@
     <div class="rnote" id="rnote">No data yet</div>
   </div>
 
+  <div class="sec-h">Cold room · CORNTROL</div>
+  <div class="metrics" id="crMetrics"></div>
+  <div class="states" id="crStates"></div>
+
+  <div class="sec-h">Cool room · charts</div>
   <div class="charts" id="charts"></div>
+  <div class="charts" id="crCharts"></div>
 
   <div class="card log">
     <div class="log-h"><b>Incoming messages</b><div class="spacer"></div><span style="font-size:11.5px;color:var(--tx3)" id="rows">0 readings</span></div>
     <div class="log-b" id="logb"><span class="empty">Waiting for connection…</span></div>
   </div>
+  </div><!-- /viewSensor -->
+
+  <div class="view" id="viewPower">
+
+    <div class="card pw-sum">
+      <div class="pw-sum-h">
+        <b>Power consumption summary</b>
+        <div class="spacer" style="flex:1"></div>
+        <label style="font-size:12px;color:var(--tx3)">Period</label>
+        <select id="pwSpan">
+          <option value="live">Live (now)</option>
+          <option value="1h">Last 1 hour</option>
+          <option value="6h">Last 6 hours</option>
+          <option value="24h" selected>Last 24 hours</option>
+          <option value="7d">Last 7 days</option>
+          <option value="all">All history</option>
+        </select>
+      </div>
+      <div class="pw-grid" id="pwSummary"></div>
+      <div class="pw-note" id="pwNote">No power data yet</div>
+    </div>
+
+    <div class="sec-h">Solar plant · Deye</div>
+    <div class="metrics" id="pwMetrics"></div>
+    <div class="sec-h">Cold room · electrical</div>
+    <div class="metrics" id="crPower"></div>
+    <div class="charts" id="pwCharts"></div>
+
+    <div class="card log">
+      <div class="log-h"><b>Incoming power messages</b><div class="spacer"></div>
+        <span style="font-size:11.5px;color:var(--tx3)" id="pwRows">0 readings</span></div>
+      <div class="log-b" id="pwLogb"><span class="empty">Waiting for data…</span></div>
+    </div>
+
+  </div><!-- /viewPower -->
 
   <footer>
     Topic <code>Sensor_THV_Cool_Room_V1</code> &nbsp;·&nbsp; Flat JSON <code>{"T_in":3.2,"H_in":80.1,"V_in":1.2,"T_out":6.8,"H_out":72.4,"V_out":1.5}</code><br>
@@ -286,7 +375,7 @@ function lsSet(k,v){ try{ localStorage.setItem(k,v); return true; }catch(e){ ret
 function saveCfg(){
   lsSet(LS_CFG, JSON.stringify({
     mode:$('mode').value, gw:$('gw').value, guser:$('guser').value,
-    broker:$('broker').value, topic:$('topic').value,
+    broker:$('broker').value, topic:$('topic').value, topicPw:$('topicPw').value, topicCr:$('topicCr').value,
     auto:$('auto').checked, persist:$('persist').checked,
     span:S.span, date:S.date, from:S.from, to:S.to
   }));
@@ -300,6 +389,8 @@ function loadCfg(){
     if(c.guser)  $('guser').value  = c.guser;
     if(c.broker) $('broker').value = c.broker;
     if(c.topic)  $('topic').value  = c.topic;
+    if(c.topicPw) $('topicPw').value = c.topicPw;
+    if(c.topicCr) $('topicCr').value = c.topicCr;
     if(typeof c.auto==='boolean')    $('auto').checked    = c.auto;
     if(typeof c.persist==='boolean') $('persist').checked = c.persist;
     if(c.span) S.span = c.span;
@@ -416,6 +507,464 @@ GROUPS.forEach(function(g){
     }
   });
 });
+
+
+/* ================================================================
+   POWER VIEW  —  Deye solar plant, topic Solar_Deye_Station_V1
+   Kept entirely separate from the cool-room sensor state above.
+   ================================================================ */
+var PW_LS = 'deye_power_v1';
+var PW_MAX_ROWS = 20000;
+
+var PW = { topic:'Solar_Deye_Station_V1', rows:[], cur:{}, msgs:0, chart:null, span:'24h', dirty:false };
+
+/* fields we keep, in card order */
+var PW_DEFS = [
+  {k:'generationPower',  n:'Solar generation', unit:'W', dec:0, c:'#f5a524'},
+  {k:'consumptionPower', n:'Load / consumption', unit:'W', dec:0, c:'#58a6ff'},
+  {k:'wirePower',        n:'Grid tie', unit:'W', dec:0, c:'#a78bfa'},
+  {k:'purchasePower',    n:'Imported from grid', unit:'W', dec:0, c:'#f87171'},
+  {k:'batteryPower',     n:'Battery power', unit:'W', dec:0, c:'#34d399'},
+  {k:'batterySOC',       n:'Battery charge', unit:'%', dec:0, c:'#22d3ee'}
+];
+var PW_KEYS = PW_DEFS.map(function(d){return d.k;});
+
+var PW_SPANS = { live:null, '1h':3600e3, '6h':6*3600e3, '24h':24*3600e3, '7d':7*24*3600e3, all:-1 };
+
+/* ---------- routing: send each message to the right handler ---------- */
+function route(topic, raw){
+  if(PW.topic && topic === PW.topic) return onPower(raw);
+  if(CR.topic && topic === CR.topic) return onCold(raw);
+  return onPayload(raw);
+}
+
+/* ---------- storage ---------- */
+function pwSave(){
+  if(!$('persist').checked) return;
+  try{
+    var keep = PW.rows.slice(-4000).map(function(r){
+      var o={t:r.ts.getTime()};
+      PW_KEYS.forEach(function(k){ if(r[k]!=null) o[k]=r[k]; });
+      return o;
+    });
+    lsSet(PW_LS, JSON.stringify(keep));
+  }catch(e){}
+}
+function pwLoad(){
+  var raw = lsGet(PW_LS); if(!raw) return;
+  try{
+    JSON.parse(raw).forEach(function(o){
+      var r={ts:new Date(o.t)};
+      PW_KEYS.forEach(function(k){ r[k] = (o[k]==null?null:o[k]); });
+      PW.rows.push(r);
+      PW_KEYS.forEach(function(k){ if(r[k]!=null) PW.cur[k]=r[k]; });
+    });
+  }catch(e){}
+}
+
+/* ---------- logging into the power pane ---------- */
+function pwLog(txt, cls){
+  var b=$('pwLogb'); if(!b) return;
+  var e=b.querySelector('.empty'); if(e) e.remove();
+  var line=el('div','l '+(cls||''), '<span class="t">'+new Date().toLocaleTimeString([],{hour12:false})+'</span> '+esc(txt));
+  b.appendChild(line);
+  while(b.childNodes.length>200) b.removeChild(b.firstChild);
+  b.scrollTop=b.scrollHeight;
+}
+
+/* ---------- incoming power message ---------- */
+function onPower(raw){
+  var obj;
+  try{ obj=JSON.parse(raw); }catch(err){ pwLog('Could not parse JSON — skipped','e'); return; }
+  if(!obj||typeof obj!=='object') return;
+
+  PW.msgs++;
+  var row={ts: obj.ts ? new Date(obj.ts) : new Date()}, got=false;
+  PW_KEYS.forEach(function(k){
+    var v=obj[k];
+    if(v===undefined||v===null||v===''){ row[k]=null; return; }
+    v=Number(v);
+    if(isNaN(v)){ row[k]=null; return; }
+    got=true; row[k]=v; PW.cur[k]=v;
+  });
+  if(!got){ pwLog('No recognised power keys in this message','e'); return; }
+
+  PW.rows.push(row);
+  if(PW.rows.length>PW_MAX_ROWS) PW.rows.splice(0, PW.rows.length-PW_MAX_ROWS);
+  PW.dirty=true;
+  pwLog(raw,'p');
+  $('pwRows').textContent = PW.rows.length+' readings';
+  pwRender();
+}
+
+/* ---------- window of rows for the chosen period ---------- */
+function pwWindow(){
+  var span = PW_SPANS[PW.span];
+  if(span===-1 || span===null) return PW.rows.slice();
+  var cut = Date.now()-span;
+  return PW.rows.filter(function(r){ return r.ts.getTime()>=cut; });
+}
+
+/* ---------- energy: integrate power (W) over time -> kWh ---------- */
+function pwEnergy(rows, key){
+  if(rows.length<2) return null;
+  var wh=0, any=false;
+  for(var i=1;i<rows.length;i++){
+    var a=rows[i-1][key], b=rows[i][key];
+    if(a==null||b==null) continue;
+    var dtH=(rows[i].ts-rows[i-1].ts)/3600e3;
+    if(dtH<=0 || dtH>2) continue;          // skip gaps longer than 2h
+    wh += (a+b)/2*dtH; any=true;
+  }
+  return any ? wh/1000 : null;
+}
+function pwStat(rows, key, how){
+  var v=rows.map(function(r){return r[key];}).filter(function(x){return x!=null;});
+  if(!v.length) return null;
+  if(how==='max') return Math.max.apply(null,v);
+  if(how==='min') return Math.min.apply(null,v);
+  return v.reduce(function(a,b){return a+b;},0)/v.length;
+}
+
+/* ---------- summary box ---------- */
+function pwSummary(){
+  var box=$('pwSummary'); if(!box) return;
+  var rows = pwWindow();
+  var live = (PW.span==='live');
+
+  var cells;
+  if(live || rows.length<2){
+    cells = [
+      {l:'Solar now',    v:fmt(PW.cur.generationPower,0),  u:'W'},
+      {l:'Load now',     v:fmt(PW.cur.consumptionPower,0), u:'W'},
+      {l:'Grid now',     v:fmt(PW.cur.wirePower,0),        u:'W'},
+      {l:'Battery now',  v:fmt(PW.cur.batteryPower,0),     u:'W'},
+      {l:'Battery charge', v:fmt(PW.cur.batterySOC,0),     u:'%'}
+    ];
+  }else{
+    var genKwh  = pwEnergy(rows,'generationPower');
+    var consKwh = pwEnergy(rows,'consumptionPower');
+    var impKwh  = pwEnergy(rows,'purchasePower');
+    var selfPct = (genKwh!=null && consKwh!=null && consKwh>0)
+                  ? Math.min(100, genKwh/consKwh*100) : null;
+    cells = [
+      {l:'Energy consumed', v:fmt(consKwh,2), u:'kWh',
+       s:'avg '+fmt(pwStat(rows,'consumptionPower','avg'),0)+' W'},
+      {l:'Solar produced',  v:fmt(genKwh,2),  u:'kWh',
+       s:'peak '+fmt(pwStat(rows,'generationPower','max'),0)+' W'},
+      {l:'Grid imported',   v:fmt(impKwh,2),  u:'kWh'},
+      {l:'Peak load',       v:fmt(pwStat(rows,'consumptionPower','max'),0), u:'W',
+       s:'min '+fmt(pwStat(rows,'consumptionPower','min'),0)+' W'},
+      {l:'Solar cover',     v:fmt(selfPct,0), u:'%',
+       s:'of consumption'}
+    ];
+    var cr = crWindow();
+    if(cr.length>1){
+      var crKwh  = pwEnergy(cr,'power');
+      var duty   = crDuty(cr);
+      cells.push({l:'Cold room energy', v:fmt(crKwh,2), u:'kWh',
+                  s:'avg '+fmt(pwStat(cr,'power','avg'),0)+' W'});
+      cells.push({l:'Compressor duty',  v:fmt(duty,0),  u:'%',
+                  s:'of the period running'});
+    }
+  }
+
+  box.innerHTML = cells.map(function(c){
+    return '<div class="pw-cell"><div class="l">'+c.l+'</div>'+
+           '<div class="v">'+c.v+'<span class="u">'+c.u+'</span></div>'+
+           (c.s?'<div class="s">'+c.s+'</div>':'')+'</div>';
+  }).join('');
+
+  var note=$('pwNote');
+  if(!PW.rows.length){ note.textContent='No power data yet — waiting for the first message on '+PW.topic; }
+  else if(live){ note.textContent='Latest reading '+PW.rows[PW.rows.length-1].ts.toLocaleString([],{hour12:false}); }
+  else if(rows.length<2){ note.textContent='Not enough readings in this period yet for an energy total — showing live values.'; }
+  else{
+    note.textContent = rows.length+' readings · '+
+      rows[0].ts.toLocaleString([],{hour12:false})+' → '+
+      rows[rows.length-1].ts.toLocaleString([],{hour12:false})+
+      ' · energy integrated from the polled power values, so it is an estimate.';
+  }
+}
+
+/* ---------- metric cards + chart ---------- */
+function pwRender(){
+  PW_DEFS.forEach(function(d){
+    var v=$('pwv-'+d.k); if(!v) return;
+    var cur=PW.cur[d.k];
+    v.innerHTML = fmt(cur,d.dec)+'<span class="u">'+d.unit+'</span>';
+    var card=$('pwm-'+d.k);
+    if(card) card.classList.toggle('idle', cur==null);
+    var f=$('pwf-'+d.k);
+    if(f){
+      var rows=pwWindow();
+      f.innerHTML='min '+fmt(pwStat(rows,d.k,'min'),d.dec)+
+        ' &nbsp;/&nbsp; max '+fmt(pwStat(rows,d.k,'max'),d.dec)+
+        ' &nbsp;/&nbsp; avg '+fmt(pwStat(rows,d.k,'avg'),d.dec);
+    }
+  });
+
+  if(PW.chart){
+    var rows=thin(pwWindow(),400);
+    PW.chart.data.labels = rows.map(function(r){
+      return r.ts.toLocaleTimeString([],{hour12:false,hour:'2-digit',minute:'2-digit'});
+    });
+    PW.chart.data.datasets[0].data = rows.map(function(r){return r.generationPower;});
+    PW.chart.data.datasets[1].data = rows.map(function(r){return r.consumptionPower;});
+    PW.chart.data.datasets[2].data = rows.map(function(r){return r.wirePower;});
+    PW.chart.update('none');
+  }
+  pwSummary();
+}
+
+/* ---------- build the power UI ---------- */
+function pwBuild(){
+  PW_DEFS.forEach(function(d){
+    var c=el('div','card m idle');
+    c.id='pwm-'+d.k;
+    c.style.setProperty('--c', d.c);
+    c.innerHTML =
+      '<div class="m-h"><span class="m-n">'+d.n+'</span></div>'+
+      '<div class="m-v" id="pwv-'+d.k+'">—<span class="u">'+d.unit+'</span></div>'+
+      '<div class="m-f" id="pwf-'+d.k+'">min — &nbsp;/&nbsp; max — &nbsp;/&nbsp; avg —</div>';
+    $('pwMetrics').appendChild(c);
+  });
+
+  var card=el('div','card ch');
+  card.innerHTML =
+    '<div class="ch-h"><b>Power over time</b><span class="unit">(W)</span>'+
+    '<div class="lg"><span><i style="background:#f5a524"></i>Solar</span>'+
+    '<span><i style="background:#58a6ff"></i>Load</span>'+
+    '<span><i style="background:#a78bfa"></i>Grid</span></div></div>'+
+    '<div class="cv"><canvas id="pw-chart"></canvas></div>';
+  $('pwCharts').appendChild(card);
+
+  var ds=function(label,color){
+    return {label:label,data:[],borderColor:color,backgroundColor:color+'22',
+            borderWidth:2,pointRadius:0,tension:.3,fill:false,spanGaps:true};
+  };
+  PW.chart=new Chart($('pw-chart'),{
+    type:'line',
+    data:{labels:[],datasets:[ds('Solar','#f5a524'),ds('Load','#58a6ff'),ds('Grid','#a78bfa')]},
+    options:{
+      responsive:true,maintainAspectRatio:false,animation:false,
+      interaction:{mode:'index',intersect:false},
+      plugins:{
+        legend:{display:false},
+        tooltip:{backgroundColor:'#1c2330',borderColor:'#2a3340',borderWidth:1,
+          titleColor:'#8b96a5',bodyColor:'#e6edf3',padding:9,
+          callbacks:{label:function(c){return c.dataset.label+': '+fmt(c.parsed.y,0)+' W';}}}
+      },
+      scales:{
+        x:{title:{display:true,text:'Time',color:'#5f6b7a',font:{size:10.5,weight:'600'}},
+           grid:{color:'#1f2733'},ticks:{color:'#5f6b7a',maxRotation:0,autoSkipPadding:24,font:{size:10}}},
+        y:{title:{display:true,text:'Power (W)',color:'#5f6b7a',font:{size:10.5,weight:'600'}},
+           grid:{color:'#1f2733'},ticks:{color:'#5f6b7a',font:{size:10}}}
+      }
+    }
+  });
+
+  $('pwSpan').addEventListener('change',function(){ PW.span=this.value; pwRender(); crRender(); });
+}
+
+/* ---------- view switching ---------- */
+function showView(which){
+  var sensor = (which==='sensor');
+  $('viewSensor').classList.toggle('on', sensor);
+  $('viewPower').classList.toggle('on', !sensor);
+  $('tabSensor').classList.toggle('on', sensor);
+  $('tabPower').classList.toggle('on', !sensor);
+  lsSet('dash_view', which);
+  if(!sensor) pwRender(); else render();
+}
+
+
+/* ================================================================
+   COLD ROOM  —  CORNTROL device, topic Coldroom_Corntrol_V1
+   Temperatures + machine state live in the Sensor view;
+   voltage / current / power live in the Power view.
+   ================================================================ */
+var CR_LS = 'corntrol_v1';
+var CR = { topic:'Coldroom_Corntrol_V1', rows:[], cur:{}, msgs:0, chart:null, dirty:false };
+
+var CR_TEMPS = [
+  {k:'insideTemp', n:'Inside temperature', unit:'°C', dec:1, c:'#58a6ff'},
+  {k:'evapCoil',   n:'Evaporator coil',    unit:'°C', dec:1, c:'#22d3ee'},
+  {k:'setPoint',   n:'Set point',          unit:'°C', dec:1, c:'#8b96a5'}
+];
+var CR_ELEC = [
+  {k:'power',   n:'Cold room power',   unit:'W', dec:0, c:'#f87171'},
+  {k:'current', n:'Current',           unit:'A', dec:2, c:'#fbbf24'},
+  {k:'voltage', n:'Supply voltage',    unit:'V', dec:0, c:'#a78bfa'}
+];
+var CR_STATES = [
+  {k:'compressor', n:'Compressor'},
+  {k:'fan',        n:'Fan'},
+  {k:'defrost',    n:'Defrost'},
+  {k:'door',       n:'Door', warn:true},
+  {k:'light',      n:'Light'},
+  {k:'powerOn',    n:'Power'},
+  {k:'alarm',      n:'Alarm', warn:true}
+];
+var CR_NUM = CR_TEMPS.concat(CR_ELEC).map(function(d){return d.k;}).concat(['probe1','probe2','rssi']);
+
+function crSave(){
+  if(!$('persist').checked) return;
+  try{
+    var keep = CR.rows.slice(-4000).map(function(r){
+      var o={t:r.ts.getTime()};
+      CR_NUM.forEach(function(k){ if(r[k]!=null) o[k]=r[k]; });
+      CR_STATES.forEach(function(d){ if(r[d.k]!=null) o[d.k]=r[d.k]?1:0; });
+      return o;
+    });
+    lsSet(CR_LS, JSON.stringify(keep));
+  }catch(e){}
+}
+function crLoad(){
+  var raw=lsGet(CR_LS); if(!raw) return;
+  try{
+    JSON.parse(raw).forEach(function(o){
+      var r={ts:new Date(o.t)};
+      CR_NUM.forEach(function(k){ r[k]= (o[k]==null?null:o[k]); });
+      CR_STATES.forEach(function(d){ r[d.k]= (o[d.k]==null?null:!!o[d.k]); });
+      CR.rows.push(r);
+      Object.keys(r).forEach(function(k){ if(k!=='ts' && r[k]!=null) CR.cur[k]=r[k]; });
+    });
+  }catch(e){}
+}
+
+function onCold(raw){
+  var obj;
+  try{ obj=JSON.parse(raw); }catch(err){ log('Cold room: bad JSON — skipped','e'); return; }
+  if(!obj||typeof obj!=='object') return;
+
+  CR.msgs++;
+  var row={ts: obj.ts ? new Date(obj.ts) : new Date()};
+  CR_NUM.forEach(function(k){
+    var v=obj[k];
+    row[k] = (v===undefined||v===null||v==='') ? null : (isNaN(Number(v))?null:Number(v));
+    if(row[k]!=null) CR.cur[k]=row[k];
+  });
+  CR_STATES.forEach(function(d){
+    row[d.k] = (obj[d.k]==null) ? null : !!obj[d.k];
+    if(row[d.k]!=null) CR.cur[d.k]=row[d.k];
+  });
+  CR.cur.errors = obj.errors || [];
+  CR.rows.push(row);
+  if(CR.rows.length>PW_MAX_ROWS) CR.rows.splice(0, CR.rows.length-PW_MAX_ROWS);
+  CR.dirty=true;
+  crRender();
+}
+
+/* compressor duty cycle over the chosen power period */
+function crDuty(rows){
+  if(rows.length<2) return null;
+  var on=0, tot=0;
+  for(var i=1;i<rows.length;i++){
+    var dt=(rows[i].ts-rows[i-1].ts)/1000;
+    if(dt<=0 || dt>7200) continue;
+    tot+=dt;
+    if(rows[i-1].compressor) on+=dt;
+  }
+  return tot ? on/tot*100 : null;
+}
+function crWindow(){
+  var span=PW_SPANS[PW.span];
+  if(span===-1||span===null) return CR.rows.slice();
+  var cut=Date.now()-span;
+  return CR.rows.filter(function(r){ return r.ts.getTime()>=cut; });
+}
+
+function crRender(){
+  CR_TEMPS.concat(CR_ELEC).forEach(function(d){
+    var v=$('crv-'+d.k); if(!v) return;
+    var cur=CR.cur[d.k];
+    v.innerHTML = fmt(cur,d.dec)+'<span class="u">'+d.unit+'</span>';
+    var card=$('crm-'+d.k); if(card) card.classList.toggle('idle', cur==null);
+    var f=$('crf-'+d.k);
+    if(f){
+      var rows = CR_ELEC.indexOf(d)>-1 ? crWindow() : CR.rows;
+      f.innerHTML='min '+fmt(pwStat(rows,d.k,'min'),d.dec)+
+        ' &nbsp;/&nbsp; max '+fmt(pwStat(rows,d.k,'max'),d.dec)+
+        ' &nbsp;/&nbsp; avg '+fmt(pwStat(rows,d.k,'avg'),d.dec);
+    }
+  });
+  CR_STATES.forEach(function(d){
+    var c=$('crs-'+d.k); if(!c) return;
+    var on = !!CR.cur[d.k];
+    c.classList.toggle('on', on && !d.warn);
+    c.classList.toggle('warn', on && !!d.warn);
+    c.querySelector('.txt').textContent = (CR.cur[d.k]==null) ? '—' : (on?'ON':'OFF');
+  });
+
+  if(CR.chart){
+    var rows=thin(CR.rows.slice(-1500),400);
+    CR.chart.data.labels=rows.map(function(r){
+      return r.ts.toLocaleTimeString([],{hour12:false,hour:'2-digit',minute:'2-digit'});
+    });
+    CR.chart.data.datasets[0].data=rows.map(function(r){return r.insideTemp;});
+    CR.chart.data.datasets[1].data=rows.map(function(r){return r.evapCoil;});
+    CR.chart.data.datasets[2].data=rows.map(function(r){return r.compressor?1:0;});
+    CR.chart.update('none');
+  }
+}
+
+function crBuild(){
+  function card(d, host, prefix){
+    var c=el('div','card m idle');
+    c.id=prefix+'m-'+d.k;
+    c.style.setProperty('--c', d.c);
+    c.innerHTML='<div class="m-h"><span class="m-n">'+d.n+'</span></div>'+
+      '<div class="m-v" id="'+prefix+'v-'+d.k+'">—<span class="u">'+d.unit+'</span></div>'+
+      '<div class="m-f" id="'+prefix+'f-'+d.k+'">min — &nbsp;/&nbsp; max — &nbsp;/&nbsp; avg —</div>';
+    $(host).appendChild(c);
+  }
+  CR_TEMPS.forEach(function(d){ card(d,'crMetrics','cr'); });
+  CR_ELEC.forEach(function(d){ card(d,'crPower','cr'); });
+
+  CR_STATES.forEach(function(d){
+    var c=el('div','chip');
+    c.id='crs-'+d.k;
+    c.innerHTML='<div class="n">'+d.n+'</div><div class="s"><i></i><span class="txt">—</span></div>';
+    $('crStates').appendChild(c);
+  });
+
+  var cc=el('div','card ch');
+  cc.innerHTML='<div class="ch-h"><b>Cold room temperature &amp; compressor</b><span class="unit">(°C)</span>'+
+    '<div class="lg"><span><i style="background:#58a6ff"></i>Inside</span>'+
+    '<span><i style="background:#22d3ee"></i>Coil</span>'+
+    '<span><i style="background:#f87171"></i>Compressor</span></div></div>'+
+    '<div class="cv"><canvas id="cr-chart"></canvas></div>';
+  $('crCharts').appendChild(cc);
+
+  var ds=function(label,color,axis){
+    return {label:label,data:[],borderColor:color,backgroundColor:color+'22',borderWidth:2,
+            pointRadius:0,tension:.3,fill:false,spanGaps:true,yAxisID:axis||'y'};
+  };
+  CR.chart=new Chart($('cr-chart'),{
+    type:'line',
+    data:{labels:[],datasets:[ds('Inside','#58a6ff'),ds('Coil','#22d3ee'),
+      Object.assign(ds('Compressor','#f87171','y2'),{stepped:true,borderWidth:1.5})]},
+    options:{
+      responsive:true,maintainAspectRatio:false,animation:false,
+      interaction:{mode:'index',intersect:false},
+      plugins:{legend:{display:false},
+        tooltip:{backgroundColor:'#1c2330',borderColor:'#2a3340',borderWidth:1,
+          titleColor:'#8b96a5',bodyColor:'#e6edf3',padding:9,
+          callbacks:{label:function(c){
+            if(c.dataset.label==='Compressor') return 'Compressor: '+(c.parsed.y?'ON':'OFF');
+            return c.dataset.label+': '+fmt(c.parsed.y,1)+' °C';}}}},
+      scales:{
+        x:{grid:{color:'#1f2733'},ticks:{color:'#5f6b7a',maxRotation:0,autoSkipPadding:24,font:{size:10}}},
+        y:{title:{display:true,text:'Temperature (°C)',color:'#5f6b7a',font:{size:10.5,weight:'600'}},
+           grid:{color:'#1f2733'},ticks:{color:'#5f6b7a',font:{size:10}}},
+        y2:{position:'right',min:0,max:1.08,grid:{display:false},
+            ticks:{color:'#5f6b7a',font:{size:10},stepSize:1,
+              callback:function(v){return v?'ON':'OFF';}}}
+      }
+    }
+  });
+}
 
 /* ================= logging ================= */
 function log(txt,cls){
@@ -607,7 +1156,7 @@ function connectCool(gw,user,pass,broker,topic){
       try{ client=session.createClient(broker); }
       catch(err){ log('createClient failed: '+err,'e'); fail(); return; }
       S.coolClient=client;
-      client.onMessageArrived=function(m){ onPayload(m.payloadString); };
+      client.onMessageArrived=function(m){ route(m.destinationName, m.payloadString); };
       client.onConnectionLost=function(resp){
         log('Connection lost: '+((resp&&resp.errorMessage)||'unknown reason'),'e');
         setStatus('Connection lost','bad');
@@ -619,9 +1168,12 @@ function connectCool(gw,user,pass,broker,topic){
           S.retry=0;
           log('Connected to broker','g');
           setStatus('Connected','on');
-          client.subscribe(topic,{
-            onSuccess:function(){ log('Subscribed to "'+topic+'" — waiting for data…','g'); },
-            onFailure:function(e){ log('Subscribe failed: '+((e&&e.errorMessage)||e),'e'); }
+          [topic, PW.topic, CR.topic].forEach(function(tp){
+            if(!tp) return;
+            client.subscribe(tp,{
+              onSuccess:function(){ log('Subscribed to "'+tp+'" — waiting for data…','g'); },
+              onFailure:function(e){ log('Subscribe to "'+tp+'" failed: '+((e&&e.errorMessage)||e),'e'); }
+            });
           });
         },
         onFailure:function(e){ log('Could not connect to broker: '+((e&&e.errorMessage)||e),'e'); fail(); }
@@ -648,12 +1200,15 @@ function connectWs(url,topic){
   c.on('connect',function(){
     S.retry=0;
     log('Connected','g'); setStatus('Connected','on');
-    c.subscribe(topic,function(err){
-      if(err) log('Subscribe failed: '+err.message,'e');
-      else log('Subscribed to "'+topic+'" — waiting for data…','g');
+    [topic, PW.topic, CR.topic].forEach(function(tp){
+      if(!tp) return;
+      c.subscribe(tp,function(err){
+        if(err) log('Subscribe to "'+tp+'" failed: '+err.message,'e');
+        else log('Subscribed to "'+tp+'" — waiting for data…','g');
+      });
     });
   });
-  c.on('message',function(_t,p){ onPayload(p.toString()); });
+  c.on('message',function(_t,p){ route(_t, p.toString()); });
   c.on('reconnect',function(){ setStatus('Reconnecting…','wait'); });
   c.on('close',function(){ if(S.conn && !S.userStopped) setStatus('Connection lost','bad'); });
   c.on('error',function(e){ log('Error: '+e.message,'e'); });
@@ -661,6 +1216,8 @@ function connectWs(url,topic){
 
 function start(){
   var broker=$('broker').value.trim(), topic=$('topic').value.trim();
+  PW.topic=$('topicPw').value.trim();
+  CR.topic=$('topicCr').value.trim();
   if(!broker||!topic){ log('Enter both a broker URL and a topic','e'); return; }
   S.userStopped=false; S.conn=true;
   $('bGo').disabled=true; $('bStop').disabled=false;
@@ -748,7 +1305,11 @@ $('bStop').onclick=disconnect;
 $('bCsv').onclick=csv;
 $('bClr').onclick=function(){
   S.cur={};S.min={};S.max={};S.sum={};S.n={};S.rows=[];S.msgs=0;
-  try{ localStorage.removeItem(LS_DATA); }catch(e){}
+  try{ localStorage.removeItem(LS_DATA); localStorage.removeItem(PW_LS); localStorage.removeItem(CR_LS); }catch(e){}
+  PW.rows=[];PW.cur={};PW.msgs=0; CR.rows=[];CR.cur={};CR.msgs=0;
+  $('pwRows').textContent='0 readings';
+  $('pwLogb').innerHTML='<span class="empty">History erased</span>';
+  pwRender(); crRender();
   $('cnt').textContent='0'; $('last').textContent='—'; $('rows').textContent='0 readings';
   $('bCsv').disabled=true;
   DEFS.forEach(function(d){ $('m-'+d.k).classList.add('idle'); });
@@ -759,6 +1320,7 @@ $('bClr').onclick=function(){
 /* periodic save + sliding window refresh */
 setInterval(function(){ if(S.rows.length) render(); }, 2000);
 setInterval(function(){ if(S.dirty) saveData(); }, 10000);
+setInterval(function(){ if(PW.dirty){ pwSave(); PW.dirty=false; } if(CR.dirty){ crSave(); CR.dirty=false; } }, 15000);
 document.addEventListener('visibilitychange',function(){ if(document.hidden && S.dirty) saveData(); });
 window.addEventListener('beforeunload',function(){ if(S.dirty) saveData(); });
 
@@ -766,6 +1328,20 @@ window.addEventListener('beforeunload',function(){ if(S.dirty) saveData(); });
 loadCfg();
 syncMode();
 loadData();
+
+/* power + cold room */
+PW.topic = $('topicPw').value.trim();
+CR.topic = $('topicCr').value.trim();
+pwBuild();
+crBuild();
+pwLoad();
+crLoad();
+$('tabSensor').onclick=function(){ showView('sensor'); };
+$('tabPower').onclick =function(){ showView('power');  };
+if(PW.rows.length) $('pwRows').textContent = PW.rows.length+' readings';
+pwRender();
+crRender();
+showView(lsGet('dash_view')==='power' ? 'power' : 'sensor');
 $('selSpan').value=S.span;
 $('selFrom').value=S.from;
 $('selTo').value=S.to;
