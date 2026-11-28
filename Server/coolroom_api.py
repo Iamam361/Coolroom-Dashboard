@@ -69,6 +69,14 @@ ROOMS = [
         "name": "Cool room",
         "short": "Cool room",
         "dir": COOLROOM_DIR,
+        # the cool room work has three data sources (as in Node-RED) plus a
+        # combined view; the page offers them as one room with a source picker
+        "family": [
+            {"id": "coolroom", "label": "Main measuring"},
+            {"id": "solar",    "label": "Solar cell (Deye)"},
+            {"id": "corntrol", "label": "Cold room (CORNTROL)"},
+            {"id": "coolmix",  "label": "Combine"},
+        ],
         # Node-RED flow "CoolRoom" (ESP32, topic Sensor_THV_Cool_Room_V2):
         # one file per day, coolroom_2026-11-27.csv, Thai headers, BOM first
         "re": re.compile(r"^coolroom_(\d{4}-\d{2}-\d{2}).*\.csv$"),
@@ -275,7 +283,9 @@ ROOMS = [
     {
         "id": "corntrol",
         "name": "Cold room (CORNTROL)",
-        "short": "CORNTROL",
+        "short": "Cold room",
+        "hidden": True,
+        "parent": "coolroom",
         "dir": CORNTROL_DIR,
         "re": re.compile(r"^corntrol_(\d{4}-\d{2}-\d{2})\.csv$"),
         # written by FeedLogger from topic Coldroom_Corntrol_V1 (Node-RED polls api.corntrol.com)
@@ -285,7 +295,7 @@ ROOMS = [
             ch("evapCoil",   "evapCoil",   "Evaporator coil",    "\u00b0C", 1),
             ch("probe1",     "probe1",     "Probe 1",            "\u00b0C", 1),
             ch("probe2",     "probe2",     "Probe 2",            "\u00b0C", 1),
-            ch("setPoint",   "setPoint",   "Set point",          "\u00b0C", 1, meta=True),
+            ch("setPoint",   "setPoint",   "Set point",          "\u00b0C", 1),
             ch("power",      "power",      "Power",              "W", 0),
             ch("voltage",    "voltage",    "Voltage",            "V", 1),
             ch("current",    "current",    "Current",            "A", 2),
@@ -296,7 +306,7 @@ ROOMS = [
             ch("light",      "light",      "Light",      "", 0, state=True),
             ch("powerOn",    "powerOn",    "Unit power", "", 0, state=True),
             ch("alarm",      "alarm",      "Alarm",      "", 0, state=True, on="Alarm", off="OK"),
-            ch("rssi",       "rssi",       "Wi-Fi signal", "dBm", 0, meta=True),
+            ch("rssi",       "rssi",       "Wi-Fi signal", "dBm", 0, diag=True),
         ],
         "groups": [
             {"id": "CT", "title": "Temperature", "short": "Temp", "unit": "\u00b0C", "dec": 1,
@@ -322,9 +332,10 @@ ROOMS = [
     },
     {
         "id": "solar",
-        "name": "Solar (Deye)",
-        "short": "Solar",
-        "hidden": True,                  # shown on the Power page, not in the room list
+        "name": "Solar cell (Deye)",
+        "short": "Solar cell",
+        "hidden": True,                  # a source of the cool room, not a room of its own
+        "parent": "coolroom",
         "dir": SOLAR_DIR,
         "re": re.compile(r"^solar_(\d{4}-\d{2}-\d{2})\.csv$"),
         "feed": {"topic": "Solar_Deye_Station_V1", "prefix": "solar"},
@@ -341,17 +352,66 @@ ROOMS = [
             ch("irradiateIntensity","irradiateIntensity","Irradiance",    "W/m\u00b2", 0),
         ],
         "groups": [
-            {"id": "SP", "title": "Power", "short": "Power", "unit": "W", "dec": 0,
-             "icon": "i-flame", "cls": "gas1",
-             "series": [{"k": "generationPower", "label": "Solar"}, {"k": "consumptionPower", "label": "Load"},
-                        {"k": "purchasePower", "label": "Grid purchase"}, {"k": "batteryPower", "label": "Battery"}]},
+            {"id": "SP", "title": "Solar and load", "short": "Power", "unit": "W", "dec": 0,
+             "icon": "i-bolt", "cls": "temp",
+             "series": [{"k": "generationPower", "label": "Solar"}, {"k": "consumptionPower", "label": "Load"}]},
+            {"id": "SG", "title": "Grid", "short": "Grid", "unit": "W", "dec": 0,
+             "icon": "i-bolt", "cls": "hum",
+             "series": [{"k": "purchasePower", "label": "Bought"}, {"k": "wirePower", "label": "Fed in"},
+                        {"k": "gridPower", "label": "Grid"}]},
+            {"id": "SBP", "title": "Battery power", "short": "Battery", "unit": "W", "dec": 0,
+             "icon": "i-bolt", "cls": "vel", "optional": True,
+             "series": [{"k": "batteryPower", "label": "Battery"}, {"k": "chargePower", "label": "Charge"},
+                        {"k": "dischargePower", "label": "Discharge"}]},
             {"id": "SB", "title": "Battery charge level", "short": "SOC", "unit": "%", "dec": 0,
-             "icon": "i-flame", "cls": "gas4", "series": [{"k": "batterySOC", "label": "SOC"}]},
+             "icon": "i-bolt", "cls": "vel", "optional": True,
+             "series": [{"k": "batterySOC", "label": "SOC"}]},
+            {"id": "SI", "title": "Irradiance", "short": "Sun", "unit": "W/m\u00b2", "dec": 0,
+             "icon": "i-temp", "cls": "temp", "series": [{"k": "irradiateIntensity", "label": "Irradiance"}]},
         ],
     },
 ]
 
 BY_ID = {r["id"]: r for r in ROOMS}
+
+
+# ---- "Combine": the three cool room sources as one virtual room ----------
+# Keys are prefixed by source (m_ main, s_ solar, c_ cold room) so the page's
+# combined chart can put any of them on one graph. Rows keep their own source
+# times; a row carries only its own source's values.
+MIX_MEMBERS = [("m_", "coolroom", "Main"), ("s_", "solar", "Solar"), ("c_", "corntrol", "Cold room")]
+
+
+def _build_mix():
+    chans, groups, pick = [], [], []
+    for pre, rid, tag in MIX_MEMBERS:
+        r = BY_ID[rid]
+        for c in r["channels"]:
+            d = dict(c)
+            d["key"] = pre + c["key"]
+            d["label"] = tag + " \u00b7 " + c["label"]
+            chans.append(d)
+        for g in r["groups"]:
+            gg = dict(g)
+            gg["id"] = pre + g["id"]
+            gg["title"] = tag + " \u00b7 " + g["title"]
+            gg["series"] = [dict(x, k=pre + x["k"]) for x in g["series"]]
+            groups.append(gg)
+    def short(k, txt):
+        return {"k": k, "label": txt, "short": txt}
+    return {
+        "id": "coolmix", "name": "Cool room \u2014 combined", "short": "Combine",
+        "hidden": True, "parent": "coolroom", "members": MIX_MEMBERS,
+        "dir": FEED_DIR, "re": re.compile(r"^$"),
+        "channels": chans, "groups": groups,
+        "combo": {"axes": [], "series": [
+            short("m_T_mid", "Cool room T"), short("c_insideTemp", "Cold room T"),
+            short("s_generationPower", "Solar W"), short("c_power", "Cold room W")]},
+    }
+
+
+ROOMS.append(_build_mix())
+BY_ID["coolmix"] = ROOMS[-1]
 _cache: dict = {}                     # (room_id, day) -> (stamp, rows)
 _lock = threading.Lock()
 
@@ -378,6 +438,8 @@ def files_for(room):
 
 
 def list_days(room):
+    if room.get("members"):
+        return sorted(set().union(*(files_for(BY_ID[m]).keys() for _, m, _ in room["members"])))
     return sorted(files_for(room).keys())
 
 
@@ -439,8 +501,23 @@ def _parse_file(path, day, room):
     return rows
 
 
+def _mix_day(room, day):
+    out = []
+    for pre, mid, _ in room["members"]:
+        for r in load_day(BY_ID[mid], day):
+            rec = {"t": r["t"], "_src": mid}
+            for k, v in r.items():
+                if k != "t":
+                    rec[pre + k] = v
+            out.append(rec)
+    out.sort(key=lambda r: r["t"])
+    return out
+
+
 def load_day(room, day):
     """Merged rows for one day, re-read only when a file changes on disk."""
+    if room.get("members"):
+        return _mix_day(room, day)
     paths = files_for(room).get(day, [])
     if not paths:
         return []
@@ -525,11 +602,22 @@ def readings(room, from_ms, to_ms, max_points):
             if from_ms <= r["t"] <= to_ms:
                 out.append(r)
     out.sort(key=lambda r: r["t"])
-    pos = (room.get("position") or {}).get("key")
+    pos = "_src" if room.get("members") else (room.get("position") or {}).get("key")
     return thin_by_position(out, max_points, pos), len(out)
 
 
 def latest(room):
+    if room.get("members"):
+        rec = None
+        for pre, mid, _ in room["members"]:
+            r = latest(BY_ID[mid])
+            if r:
+                rec = rec or {"t": 0}
+                rec["t"] = max(rec["t"], r["t"])
+                for k, v in r.items():
+                    if k != "t":
+                        rec[pre + k] = v
+        return rec
     for day in reversed(list_days(room)):
         rows = load_day(room, day)
         if rows:
@@ -543,7 +631,11 @@ def room_public(room):
         "id": room["id"],
         "name": room["name"],
         "short": room["short"],
-        "available": os.path.isdir(room["dir"]),
+        "available": (any(os.path.isdir(BY_ID[m]["dir"]) for _, m, _ in room["members"])
+                      if room.get("members") else os.path.isdir(room["dir"])),
+        "parent": room.get("parent"),
+        "virtual": bool(room.get("members")),
+        "family": room.get("family"),
         "channels": [{k: v for k, v in c.items() if k not in ("col", "esp")} for c in room["channels"]],
         "control": bool(room.get("control")),
         "hidden": bool(room.get("hidden")),
