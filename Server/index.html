@@ -864,9 +864,8 @@ body.locked .shell,body.locked .mnav{display:none!important}
           <div id="pwSpanW"><label for="pwSpan">Time range</label><select id="pwSpan"></select></div>
           <div id="pwFromHW" style="display:none"><label for="pwFromH">From</label><select id="pwFromH"></select></div>
           <div id="pwToHW" style="display:none"><label for="pwToH">To</label><select id="pwToH"></select></div>
-          <div id="pwFromW" style="display:none"><label for="pwFrom">From day</label><input type="date" id="pwFrom"></div>
-          <div id="pwToW" style="display:none"><label for="pwTo">To day</label><input type="date" id="pwTo"></div>
-          <div><label for="pwPick">Pick a date</label><input type="date" id="pwPick"></div>
+          <div id="pwFromW"><label for="pwFrom">From date</label><input type="date" id="pwFrom"></div>
+          <div id="pwToW"><label for="pwTo">Until date</label><input type="date" id="pwTo"></div>
           <div><label for="pwHours">Hours</label><select id="pwHours">
             <option value="all">All day</option>
             <option value="solar">Only while solar is producing</option>
@@ -6084,7 +6083,7 @@ function pwRange(p){
     var a=PW.from.split('-'), b=PW.to.split('-');
     f=new Date(+a[0],+a[1]-1,+a[2]).getTime(); t=new Date(+b[0],+b[1]-1,+b[2]+1).getTime();
     if(t<f){ var z=f; f=t-D; t=z+D; }
-    label=PW.from+' to '+PW.to;
+    label=(PW.from===PW.to)?PW.from:PW.from+' until '+PW.to;
   }
   else { f=d0.getTime(); t=now.getTime(); label='today'; }
   return {from:f,to:Math.min(t,now.getTime()),label:label};
@@ -6394,7 +6393,7 @@ function pwBuildDate(){
     var d=new Date(today); d.setDate(d.getDate()-i); var k=fmtDate(d);
     h+='<option value="'+k+'">'+k+(i===0?' (today)':i===1?' (yesterday)':'')+'</option>';
   }
-  h+='<option value="multi">Several days\u2026</option>';
+  h+='<option value="multi">Choose dates (From \u2192 Until)</option>';
   sel.innerHTML=h;
   sel.value=PW.date; if(sel.value!==PW.date){ PW.date='live'; sel.value='live'; }
 }
@@ -6402,10 +6401,15 @@ function pwSyncUI(){
   var live=PW.date==='live', multi=PW.date==='multi', day=!live&&!multi;
   $('pwSpanW').style.display=live?'':'none';
   $('pwFromHW').style.display=day?'':'none'; $('pwToHW').style.display=day?'':'none';
-  $('pwFromW').style.display=multi?'':'none'; $('pwToW').style.display=multi?'':'none';
   if(multi && !PW.from){ var d=new Date(); PW.to=fmtDate(d); d.setDate(d.getDate()-6); PW.from=fmtDate(d); }
-  $('pwFrom').value=PW.from; $('pwTo').value=PW.to;
-  $('pwPick').value=day?PW.date:''; $('pwPick').max=fmtDate(new Date());
+  /* the two calendars always show the days the page is covering */
+  if(multi){ $('pwFrom').value=PW.from; $('pwTo').value=PW.to; }
+  else {
+    var r=pwPageRange();
+    $('pwFrom').value=fmtDate(new Date(r.from));
+    $('pwTo').value=fmtDate(new Date(Math.max(r.from, r.to-1)));
+  }
+  $('pwFrom').max=$('pwTo').max=fmtDate(new Date());
   $('pwHours').value=PW.hours;
   $('pwSpan').value=PW.span; $('pwFromH').value=PW.fh; $('pwToH').value=PW.th;
   $('pwNext').disabled = live ? PW.shift<=0 : false;
@@ -6439,12 +6443,18 @@ function wirePower(){
   $('pwSpan').onchange=function(){ PW.span=this.value; PW.shift=0; pwSyncUI(); pwSave(); pwShow(true); };
   $('pwFromH').onchange=function(){ PW.fh=+this.value; pwSave(); pwShow(true); };
   $('pwToH').onchange=function(){ PW.th=+this.value; pwSave(); pwShow(true); };
-  $('pwFrom').onchange=function(){ PW.from=this.value; pwSave(); if(PW.from&&PW.to) pwShow(true); };
-  $('pwTo').onchange=function(){ PW.to=this.value; pwSave(); if(PW.from&&PW.to) pwShow(true); };
-  $('pwPick').onchange=function(){
-    if(!this.value) return;
-    PW.date=this.value; PW.shift=0; pwBuildDate(); pwSyncUI(); pwSave(); pwShow(true);
-  };
+  /* picking either calendar switches to "these days", from 00:00 of the
+     first until 24:00 of the last */
+  function pwRangePicked(){
+    var f=$('pwFrom').value, t=$('pwTo').value;
+    if(!f && !t) return;
+    f=f||t; t=t||f;
+    if(t<f){ var z=f; f=t; t=z; }
+    PW.from=f; PW.to=t; PW.date='multi'; PW.shift=0;
+    $('pwDate').value='multi'; pwSyncUI(); pwSave(); pwShow(true);
+  }
+  $('pwFrom').onchange=pwRangePicked;
+  $('pwTo').onchange=pwRangePicked;
   $('pwHours').onchange=function(){ PW.hours=this.value; pwSave(); pwShow(true); };
   $('pwPrev').onclick=function(){ pwMove(-1); };
   $('pwNext').onclick=function(){ pwMove(1); };
