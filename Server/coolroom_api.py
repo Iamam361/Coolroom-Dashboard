@@ -348,7 +348,7 @@ ROOMS = [
             ch("consumptionPower", "consumptionPower", "Plant load",       "W", 0),
             ch("gridPower",        "gridPower",        "Grid",             "W", 0),
             ch("purchasePower",    "purchasePower",    "Grid purchase",    "W", 0),
-            ch("wirePower",        "wirePower",        "Grid feed-in",     "W", 0),
+            ch("wirePower",        "wirePower",        "From grid (wire)", "W", 0),
             ch("batteryPower",     "batteryPower",     "Battery",          "W", 0),
             ch("chargePower",      "chargePower",      "Battery charge",   "W", 0),
             ch("dischargePower",   "dischargePower",   "Battery discharge","W", 0),
@@ -361,7 +361,7 @@ ROOMS = [
              "series": [{"k": "generationPower", "label": "Solar"}, {"k": "consumptionPower", "label": "Load"}]},
             {"id": "SG", "title": "Grid", "short": "Grid", "unit": "W", "dec": 0,
              "icon": "i-bolt", "cls": "hum",
-             "series": [{"k": "purchasePower", "label": "Bought"}, {"k": "wirePower", "label": "Fed in"},
+             "series": [{"k": "purchasePower", "label": "Bought"}, {"k": "wirePower", "label": "From grid (wire)"},
                         {"k": "gridPower", "label": "Grid"}]},
             {"id": "SBP", "title": "Battery power", "short": "Battery", "unit": "W", "dec": 0,
              "icon": "i-bolt", "cls": "vel", "optional": True,
@@ -549,6 +549,8 @@ def load_day(room, day):
         except OSError:
             continue
     rows = [merged[k] for k in sorted(merged)]
+    if room["id"] == "solar":
+        rows = [r for r in rows if not _solar_dead(r)]
     with _lock:
         _cache[ck] = (stamp, rows)
     return rows
@@ -1253,6 +1255,8 @@ class FeedLogger:
               [_feed_cell(d.get(c["col"]), c.get("state")) for c in room["channels"]] + [key]
         path = os.path.join(room["dir"], f"{room['feed']['prefix']}_{day}.csv")
         vals = tuple(row[2:-1])
+        if room["id"] == "solar" and _solar_dead(d):
+            return
         with self.lock:
             if self.last.get(topic) == key:
                 return
@@ -1292,8 +1296,9 @@ FROZEN_S = 300
 POWER_SOURCES = [
     {"id": "solar_gen",  "label": "Solar generation",       "room": "solar",    "key": "generationPower",  "kind": "gen",  "gap": 900},
     {"id": "plant_load", "label": "Plant load (Deye)",      "room": "solar",    "key": "consumptionPower", "kind": "use",  "gap": 900},
-    {"id": "grid_buy",   "label": "Bought from grid",       "room": "solar",    "key": "purchasePower",    "kind": "grid", "gap": 900},
-    {"id": "grid_sell",  "label": "Fed into grid",          "room": "solar",    "key": "wirePower",        "kind": "grid", "gap": 900},
+    # Deye's wirePower is the power drawn from the grid (it equals the load at
+    # night); purchasePower is used when the plant reports it, else wirePower
+    {"id": "grid_buy",   "label": "Bought from grid",       "room": "solar",    "key": "_gridBuy",         "kind": "grid", "gap": 900},
     {"id": "batt_chg",   "label": "Battery charge",         "room": "solar",    "key": "chargePower",      "kind": "batt", "gap": 900},
     {"id": "batt_dis",   "label": "Battery discharge",      "room": "solar",    "key": "dischargePower",   "kind": "batt", "gap": 900},
     {"id": "corntrol",   "label": "Cold room (CORNTROL)",   "room": "corntrol", "key": "power",            "kind": "use",  "gap": 300},
@@ -1374,6 +1379,23 @@ def on_share(rows, key, gap_s, keep=None):
     return (on / tot) if tot else None
 
 
+def _solar_dead(r):
+    """Deye now and then returns a frame with everything at 0 while the site
+    is clearly running (load is never really 0): not a reading."""
+    return all((r.get(k) in (None, 0)) for k in ("generationPower", "consumptionPower", "wirePower", "purchasePower"))
+
+
+def _solar_clean(rows):
+    out = []
+    for r in rows:
+        if _solar_dead(r):
+            continue
+        buy = r.get("purchasePower")
+        r = dict(r, _gridBuy=buy if buy is not None else r.get("wirePower"))
+        out.append(r)
+    return out
+
+
 def power_summary(frm, to, solar_only=False):
     now = int(datetime.now(timezone.utc).timestamp() * 1000)
     to = min(to, now)
@@ -1382,6 +1404,8 @@ def power_summary(frm, to, solar_only=False):
     span = (to - frm) / 1000
     rows = {rid: _rows_between(BY_ID[rid], frm, to) for rid in ("solar", "corntrol", "coolroom")
             if rid in BY_ID and os.path.isdir(BY_ID[rid]["dir"])}
+    if "solar" in rows:
+        rows["solar"] = _solar_clean(rows["solar"])
     keep, wins = None, None
     if solar_only:
         wins = solar_windows(rows.get("solar", []))
@@ -1507,7 +1531,7 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     return self._json({"error": "from and to must be numbers"}, 400)
                 frm = max(frm, to_ms - 400 * 86400_000)
-                rr = _rows_between(BY_ID["solar"], frm, to_ms) if "solar" in BY_ID else []
+                rr = _solar_clean(_rows_between(BY_ID["solar"], frm, to_ms)) if "solar" in BY_ID else []
                 return self._json({"from": frm, "to": to_ms, "threshold_w": SOLAR_ON_W,
                                    "has_data": any(r.get("generationPower") is not None for r in rr),
                                    "windows": solar_windows(rr)})
