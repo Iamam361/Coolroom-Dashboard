@@ -6185,7 +6185,8 @@ function pwRenderNow(sum){
     var a=pwAge(so.t,now,900);
     h+=pwTile('Solar now',so.generationPower,0,'W',a);
     h+=pwTile('Plant load now',so.consumptionPower,0,'W',a);
-    if(so.purchasePower!=null) h+=pwTile('From grid now',so.purchasePower,0,'W',a);
+    var buyNow=so.purchasePower!=null?so.purchasePower:so.wirePower;
+    if(buyNow!=null) h+=pwTile('From grid now',buyNow,0,'W',a);
     else if(so.gridPower!=null) h+=pwTile('Grid now',so.gridPower,0,'W',a);
     if(so.batterySOC!=null) h+=pwTile('Battery level',so.batterySOC,0,'%',a);
   } else h+=pwTile('Solar now',null,0,'','<small class="age old">no readings yet</small>');
@@ -6305,7 +6306,7 @@ var PW_LINES=[];
 function pwLineSets(so,cn,cr){
   var sets=[];
   [['solar_gen','Solar','generationPower',so,900e3],['plant_load','Plant load','consumptionPower',so,900e3],
-   ['grid_buy','From grid','purchasePower',so,900e3],['corntrol','Cold room','power',cn,300e3],
+   ['grid_buy','From grid','_gridBuy',so,900e3],['corntrol','Cold room','power',cn,300e3],
    ['coolroom','Cool room','watt',cr,300e3]].forEach(function(a){
     var p=pwPts(a[3]||[],a[2],a[4]);
     if(p.some(function(q){return q.y!=null;})) sets.push(pwSet(a[1],pwColor(a[0]),p));
@@ -6313,6 +6314,7 @@ function pwLineSets(so,cn,cr){
   return sets;
 }
 function pwFill(so,cn,cr){
+  pwGrid(so);
   var c=PW.charts.line;
   if(c){
     var fresh=pwLineSets(so,cn,cr), byL={};
@@ -6323,7 +6325,13 @@ function pwFill(so,cn,cr){
   var s=PW.charts.soc;
   if(s && s.data.datasets[0]){ s.data.datasets[0].data=pwPts(so||[],'batterySOC',900e3); s.update('none'); }
 }
+function pwGrid(rows){
+  /* grid import: purchasePower when the plant reports it, else wirePower */
+  (rows||[]).forEach(function(x){ x._gridBuy = x.purchasePower!=null ? x.purchasePower : x.wirePower; });
+  return rows;
+}
 function pwDrawLine(r,so,cn,cr){
+  pwGrid(so);
   pwKill('line');
   var cv=$('pwLine'); if(!cv||typeof Chart==='undefined') return;
   PW.charts.line=new Chart(cv,{type:'line',data:{datasets:pwLineSets(so,cn,cr)},options:pwLineOpts('Power','W',0,r)});
