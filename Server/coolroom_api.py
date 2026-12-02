@@ -198,9 +198,6 @@ ROOMS = [
     },
     {
         "id": "gas",
-        # ADDED 02/12/2026: the power page is solar + cold room + cool room.
-        # The gas rig has no power feed, so it is hidden while this room is open.
-        "power": False,
         "name": "Mitr Phol gas sensor",
         "short": "Gas sensor",
         "dir": GAS_DIR,
@@ -215,12 +212,7 @@ ROOMS = [
             ch("o2",      "O2(%Vol)",            "Oxygen",               "%Vol",  2),
             ch("co2",     "CO2(ppm)",            "Carbon dioxide",       "ppm",   2),
             ch("etoh",    "EtOH(ppm)",           "Ethanol",              "ppm",   2),
-            ch("voc",     "VOC(ppm)",            "VOC (TB200B)",         "ppm",   2),
-            # ADDED 02/12/2026 - SGX_EVAL_EC board; it replaced the TB200B on the node,
-            # so "voc" above stops updating and these three carry the VOC reading.
-            ch("voc_sgx",    "VOC_SGX(ppm)",     "VOC (SGX)",              "ppm",  2),
-            ch("voc_sgx_ua", "VOC_SGX_I(uA)",    "VOC (SGX) current",      "\u00b5A", 3, diag=True),
-            ch("voc_sgx_t",  "VOC_SGX_Temp(C)",  "VOC (SGX) sensor temp",  "\u00b0C", 2, diag=True),
+            ch("voc",     "VOC(ppm)",            "VOC",                  "ppm",   2),
             ch("temp",    "Temp_SHT31(C)",       "Temperature",          "°C", 2),
             ch("rh",      "RH(%)",               "Humidity",             "%",     2),
             ch("flow",    "Flow(m/s)",           "Flow",                 "m/s",   2),
@@ -245,10 +237,6 @@ ROOMS = [
              "icon": "i-gas",  "cls": "gas3", "series": [{"k": "o2",  "label": "O₂"}]},
             {"id": "CO2",  "title": "Carbon dioxide",  "short": "CO₂", "unit": "ppm", "dec": 2,
              "icon": "i-gas",  "cls": "gas4", "series": [{"k": "co2", "label": "CO₂"}]},
-            {"id": "VOCSGX", "title": "VOC (SGX)", "short": "VOC SGX", "unit": "ppm", "dec": 2,
-             "icon": "i-gas", "cls": "gas6", "series": [{"k": "voc_sgx", "label": "VOC (SGX)"}]},
-            {"id": "VOCSGXD", "title": "VOC (SGX) cell current", "short": "VOC SGX I", "unit": "\u00b5A", "dec": 3,
-             "icon": "i-gas", "cls": "gas6", "diag": True, "series": [{"k": "voc_sgx_ua", "label": "Cell current"}]},
             {"id": "ETOH", "title": "Ethanol",         "short": "EtOH",  "unit": "ppm",  "dec": 2,
              "icon": "i-gas",  "cls": "gas5", "series": [{"k": "etoh","label": "Ethanol"}]},
             {"id": "VOC",  "title": "VOC",             "short": "VOC",   "unit": "ppm",  "dec": 2,
@@ -657,7 +645,6 @@ def room_public(room):
         "family": room.get("family"),
         "channels": [{k: v for k, v in c.items() if k not in ("col", "esp")} for c in room["channels"]],
         "control": bool(room.get("control")),
-        "power": bool(room.get("power", True)),   # ADDED: is the Power page meaningful here?
         "hidden": bool(room.get("hidden")),
         "groups": room["groups"],
         "combo": room.get("combo"),
@@ -1473,6 +1460,46 @@ def power_summary(frm, to, solar_only=False):
             "feeds": FEEDS.status() if FEEDS else None}
 
 
+
+def power_baseline(install, min_cover=0.9):
+    """Energy per whole day before and after a date, per source.
+
+    A day counts only when its readings cover at least min_cover of the 24 h,
+    so a day with the logger off half the time does not look like a saving.
+    Today is left out because it is not finished."""
+    now = int(datetime.now(timezone.utc).timestamp() * 1000)
+    today = datetime.fromtimestamp(now / 1000, TZ).date()
+    end = int(datetime(today.year, today.month, today.day, tzinfo=TZ).timestamp() * 1000)
+    start = int(datetime(2026, 9, 1, tzinfo=TZ).timestamp() * 1000)
+    summ = power_summary(start, end)
+    res = []
+    for src in summ["sources"]:
+        sid = src["id"]
+        if src["kind"] == "batt" and not src["points"]:
+            continue
+        per = {"base": [], "after": []}
+        for d in summ["days"]:
+            v, c = d["kwh"].get(sid), d["cover"].get(sid, 0)
+            if v is None or c < min_cover:
+                continue
+            per["base" if d["day"] < install else "after"].append((d["day"], v))
+        def stats(xs):
+            if not xs:
+                return {"n": 0, "avg": None, "total": 0, "min": None, "max": None, "first": None, "last": None}
+            vals = [v for _, v in xs]
+            return {"n": len(xs), "avg": round(sum(vals) / len(vals), 3), "total": round(sum(vals), 3),
+                    "min": round(min(vals), 3), "max": round(max(vals), 3),
+                    "first": xs[0][0], "last": xs[-1][0]}
+        b, a = stats(per["base"]), stats(per["after"])
+        ch = round(a["avg"] - b["avg"], 3) if a["avg"] is not None and b["avg"] is not None else None
+        pct = round(ch / b["avg"] * 100, 1) if ch is not None and b["avg"] else None
+        res.append({"id": sid, "label": src["label"], "kind": src["kind"],
+                    "base": b, "after": a, "change_kwh_day": ch, "change_pct": pct,
+                    "days": [{"day": d, "kwh": v, "after": i >= len(per["base"])}
+                             for i, (d, v) in enumerate(per["base"] + per["after"])]})
+    return {"install": install, "min_cover": min_cover, "until": today.isoformat(), "sources": res}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "rooms/2.0"
 
@@ -1535,6 +1562,16 @@ class Handler(BaseHTTPRequestHandler):
                     "fields": [c["key"] for c in room["channels"]],
                     "readings": rows, "server_time": now,
                 })
+
+            if path == "/api/power/baseline":
+                inst = q.get("install", ["2026-11-16"])[0]
+                if not re.match(r"^\d{4}-\d{2}-\d{2}$", inst):
+                    return self._json({"error": "install must be YYYY-MM-DD"}, 400)
+                try:
+                    mc = min(1.0, max(0.5, float(q.get("min_cover", ["0.9"])[0])))
+                except ValueError:
+                    mc = 0.9
+                return self._json(power_baseline(inst, mc))
 
             if path == "/api/power/solar-windows":
                 now = int(datetime.now(timezone.utc).timestamp() * 1000)
