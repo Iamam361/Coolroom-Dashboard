@@ -1515,10 +1515,10 @@ def power_baseline(install, min_cover=0.9, cmp_from=None, cmp_to=None, base_from
         load, grid = d["kwh"].get("plant_load"), d["kwh"].get("grid_buy")
         if load is None or grid is None or cl < min_cover or cg < min_cover:
             continue
-        ph = ("base" if base_lo <= d["day"] <= base_hi else None) if d["day"] < install else \
-             ("after" if cmp_lo <= d["day"] <= cmp_hi else None)
-        if not ph:
-            continue
+        # every whole day is listed so the page can pick its own date range;
+        # "out" = a whole day outside the chosen baseline / compare dates
+        ph = ("base" if base_lo <= d["day"] <= base_hi else "out") if d["day"] < install else \
+             ("after" if cmp_lo <= d["day"] <= cmp_hi else "out")
         cn = d["kwh"].get("corntrol") if d["cover"].get("corntrol", 0) >= min_cover else None
         stack.append({"day": d["day"], "phase": ph, "load": load, "grid": round(min(grid, load), 3),
                       "solar": round(max(0.0, load - grid), 3), "corntrol": cn})
