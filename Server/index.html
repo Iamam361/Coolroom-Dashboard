@@ -892,10 +892,12 @@ body.locked .shell,body.locked .mnav{display:none!important}
               <option value="0.95">at least 95 % of 24 h</option>
               <option value="0.99">the whole 24 h</option>
             </select></div>
+            <div><label for="pwCmpFrom">Compare from</label><input type="date" id="pwCmpFrom"></div>
+            <div><label for="pwCmpTo">Compare until</label><input type="date" id="pwCmpTo"></div>
             <div><label for="pwBTopic">Graph</label><select id="pwBTopic"></select></div>
           </div>
           <table class="stats" id="pwBaseTable"></table>
-          <div class="cv" style="height:260px;margin-top:14px"><canvas id="pwBaseChart"></canvas></div>
+          <div class="cv" style="height:300px;margin-top:14px"><canvas id="pwBaseChart"></canvas></div>
           <div class="note" id="pwBaseNote" style="margin-top:10px"></div>
         </div>
 
@@ -6051,7 +6053,7 @@ function famRender(){
    /api/power/summary, which turns the logged power readings (Deye solar,
    CORNTROL cold room, cool room energy meter) into kWh per source. Neither
    depends on the room picked in the room dropdown. */
-var PW={period:'today', ovPeriod:'today', from:'', to:'', date:'live', span:'24h', fh:0, th:24, shift:0, hours:'all', inst:'2026-11-16', mincov:'0.9', btopic:'corntrol', bkey:'',
+var PW={period:'today', ovPeriod:'today', from:'', to:'', date:'live', span:'24h', fh:0, th:24, shift:0, hours:'all', inst:'2026-11-16', mincov:'0.9', btopic:'stack', bkey:'', cmpFrom:'', cmpTo:'',
         sum:null, ov:null,
         charts:{}, seq:0, ovSeq:0, lastPage:0, lastOv:0};
 var PW_KEY='coolroom_power_v1';
@@ -6079,14 +6081,14 @@ function pwColor(id){ var s=PW_SRC[id]; return s?s.c[pwDark()?1:0]:TH.accent; }
 function pwLoad(){
   try{
     var o=JSON.parse(localStorage.getItem(PW_KEY)||'{}');
-    ['period','ovPeriod','from','to','date','span','hours','inst','mincov','btopic'].forEach(function(k){ if(typeof o[k]==='string') PW[k]=o[k]; });
+    ['period','ovPeriod','from','to','date','span','hours','inst','mincov','btopic','cmpFrom','cmpTo'].forEach(function(k){ if(typeof o[k]==='string') PW[k]=o[k]; });
     if(typeof o.fh==='number') PW.fh=o.fh; if(typeof o.th==='number') PW.th=o.th;
   }catch(e){}
 }
 function pwSave(){
   try{ localStorage.setItem(PW_KEY,JSON.stringify({period:PW.period,ovPeriod:PW.ovPeriod,from:PW.from,to:PW.to,
                                                  date:PW.date,span:PW.span,fh:PW.fh,th:PW.th,hours:PW.hours,
-                                                 inst:PW.inst,mincov:PW.mincov,btopic:PW.btopic})); }catch(e){}
+                                                 inst:PW.inst,mincov:PW.mincov,btopic:PW.btopic,cmpFrom:PW.cmpFrom,cmpTo:PW.cmpTo})); }catch(e){}
 }
 function pwDay0(d){ var x=new Date(d); x.setHours(0,0,0,0); return x; }
 function pwRange(p){
@@ -6221,8 +6223,15 @@ function pwRenderNow(sum){
 function pwRenderTiles(sum,r){
   var g=pwSrc(sum,'solar_gen'), l=pwSrc(sum,'plant_load'), b=pwSrc(sum,'grid_buy'),
       c=pwSrc(sum,'corntrol'), k=pwSrc(sum,'coolroom'), h='';
+  var days=(r.to-r.from)/86400e3;
   function kt(label,s,small){
     if(!s||!s.points) return pwTile(label,null,0,'','<small>no readings</small>');
+    var bv=PW.hours!=='solar'?pwBaseFor(s.id):null;
+    if(bv && s.cover>=0.9){
+      var pct=(s.kwh-bv*days)/(bv*days)*100, use=s.kind!=='gen';
+      var col=Math.abs(pct)<1?'var(--tx3)':((use?pct<0:pct>0)?'var(--ok)':'var(--err)');
+      small=(small||'')+'<small style="color:'+col+';font-weight:700">'+(pct>0?'+':'')+fmt(pct,1)+'\u200a% vs baseline ('+pwKwh(bv*days)+')</small>';
+    }
     return pwTile(label,s.kwh,s.kwh>=100?0:s.kwh>=10?1:2,'kWh',small||'');
   }
   h+=kt('Solar generated',g, g&&g.peak_w!=null?'<small>peak '+fmt(g.peak_w,0)+' W</small>':'');
@@ -6234,18 +6243,35 @@ function pwRenderTiles(sum,r){
   h+=kt('Cool room',k, k&&k.meter_kwh!=null?'<small>meter counter: '+pwKwh(k.meter_kwh)+' kWh</small>':'');
   $('pwTiles').innerHTML=h;
 }
+function pwBaseFor(id){
+  if(!PW_BASE||!PW_BASE.sources) return null;
+  var s=PW_BASE.sources.filter(function(x){return x.id===id;})[0];
+  return s&&s.base.avg!=null ? s.base.avg : null;
+}
+function pwVs(kwh,base,kind){
+  if(base==null||kwh==null||!base) return '<td>\u2014</td><td>\u2014</td>';
+  var pct=(kwh-base)/base*100, use=kind==='use'||kind==='grid';
+  var col=Math.abs(pct)<1?'var(--tx3)':((use?pct<0:pct>0)?'var(--ok)':'var(--err)');
+  return '<td>'+pwKwh(base)+'</td><td style="color:'+col+';font-weight:700">'+(pct>0?'+':'')+fmt(pct,1)+'\u200a%</td>';
+}
 function pwRenderTable(sum,r){
-  var h='<tr><th>Source</th><th>Energy (kWh)</th><th>Average (W)</th><th>Peak (W)</th><th>Coverage</th></tr>';
+  /* baseline for this period = baseline kWh/day x days in the period; only
+     meaningful for whole-day energy, so not in the solar-hours mode */
+  var days=(r.to-r.from)/86400e3, withBase=PW.hours!=='solar' && PW_BASE;
+  var h='<tr><th>Source</th><th>Energy (kWh)</th><th>Average (W)</th><th>Peak (W)</th><th>Coverage</th>'+
+        (withBase?'<th>Baseline (kWh)</th><th>vs baseline</th>':'')+'</tr>';
   (sum.sources||[]).forEach(function(s){
     if(!s.points && (s.id==='batt_chg'||s.id==='batt_dis'||s.id==='grid_sell')) return;
+    var bv=pwBaseFor(s.id), bp=bv==null?null:bv*days;
     h+='<tr><td><span style="display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:8px;background:'+
        pwColor(s.id)+'"></span>'+esc(s.label)+'</td>'+
-       (s.points ? '<td>'+pwKwh(s.kwh)+'</td><td>'+fmt(s.avg_w,0)+'</td><td>'+fmt(s.peak_w,0)+'</td><td>'+pwCov(s.cover)+'</td>'
-                 : '<td colspan="4" style="color:var(--tx3);font-weight:500">no readings in this period</td>')+'</tr>';
+       (s.points ? '<td>'+pwKwh(s.kwh)+'</td><td>'+fmt(s.avg_w,0)+'</td><td>'+fmt(s.peak_w,0)+'</td><td>'+pwCov(s.cover)+'</td>'+
+                   (withBase ? (s.cover>=0.9 ? pwVs(s.kwh,bp,s.kind) : '<td>'+(bp==null?'\u2014':pwKwh(bp))+'</td><td style="color:var(--tx3)">not whole</td>') : '')
+                 : '<td colspan="'+(withBase?6:4)+'" style="color:var(--tx3);font-weight:500">no readings in this period</td>')+'</tr>';
   });
   $('pwTable').innerHTML=h;
   var f=sum.feeds;
-  setTx('pwNote',(sum.hours==='solar'?'Counting only the '+fmt(sum.solar_hours,1)+' h when the solar plant was producing (over 50\u200aW); coverage is out of those hours. ':'')+'Period: '+r.label+' ('+fmtDT(sum.from,false)+' to '+fmtDT(sum.to,false)+'). '+
+  setTx('pwNote',(withBase?'Baseline = the average whole day before '+PW_BASE.install+' \u00d7 '+fmt(days,2)+' days in this period. ':'')+(sum.hours==='solar'?'Counting only the '+fmt(sum.solar_hours,1)+' h when the solar plant was producing (over 50\u200aW); coverage is out of those hours. ':'')+'Period: '+r.label+' ('+fmtDT(sum.from,false)+' to '+fmtDT(sum.to,false)+'). '+
     'Gaps longer than 15 min (solar) or 5 min (cold room, cool room) count as no data, not as zero. '+
     (f ? 'Feed connection: '+(f.connected?'live':'down'+(f.error?' ('+f.error+')':''))+'.' : ''));
 }
@@ -6404,6 +6430,7 @@ async function pwShow(force){
   }
   if(seq!==PW.seq) return;
   PW.sum=sum;
+  if(!PW_BASE) await pwBaseline(false);
   pwRenderNow(sum); pwRenderTiles(sum,r); pwRenderTable(sum,r); pwDrawDays(sum);
   $('pwPill').textContent='Updated '+fmtT(Date.now(),false);
   var so=await pwRows('solar',r,1500), cn=await pwRows('corntrol',r,1500), cr=await pwRows('coolroom',r,1500);
@@ -6500,13 +6527,14 @@ var PW_BASE=null;
 function pwBaseFmt(v){ return v==null?'—':pwKwh(v); }
 async function pwBaseline(force){
   var host=$('pwBaseTable'); if(!host) return;
-  var key=PW.inst+'|'+PW.mincov+'|'+fmtDate(new Date());
+  var key=PW.inst+'|'+PW.mincov+'|'+PW.cmpFrom+'|'+PW.cmpTo+'|'+fmtDate(new Date());
   if(!force && PW.bkey===key && PW_BASE){ pwBaseDraw(); return; }
   PW.bkey=key;
   if(DEMO){ host.innerHTML=''; setTx('pwBaseNote','The baseline needs the live server.'); return; }
   setTx('pwBaseNote','Working out daily energy…');
   try{
-    var x=await fetch(apiBase()+'/api/power/baseline?install='+PW.inst+'&min_cover='+PW.mincov,{cache:'no-store'});
+    var x=await fetch(apiBase()+'/api/power/baseline?install='+PW.inst+'&min_cover='+PW.mincov+
+      (PW.cmpFrom?'&cmp_from='+PW.cmpFrom:'')+(PW.cmpTo?'&cmp_to='+PW.cmpTo:''),{cache:'no-store'});
     PW_BASE=await x.json();
   }catch(e){ setTx('pwBaseNote','Cannot reach the server ('+e.message+').'); return; }
   pwBaseDraw();
@@ -6514,9 +6542,11 @@ async function pwBaseline(force){
 function pwBaseDraw(){
   var d=PW_BASE; if(!d||!d.sources) return;
   var sel=$('pwBTopic');
-  sel.innerHTML=d.sources.map(function(s){ return '<option value="'+s.id+'">'+esc(s.label)+'</option>'; }).join('');
-  if(!d.sources.some(function(s){return s.id===PW.btopic;})) PW.btopic=(d.sources[0]||{}).id;
+  sel.innerHTML='<option value="stack">Where the energy came from (solar / grid)</option>'+
+    d.sources.map(function(s){ return '<option value="'+s.id+'">'+esc(s.label)+'</option>'; }).join('');
+  if(PW.btopic!=='stack' && !d.sources.some(function(s){return s.id===PW.btopic;})) PW.btopic='stack';
   sel.value=PW.btopic;
+  $('pwCmpFrom').value=d.cmp_from; $('pwCmpTo').value=d.cmp_to;
   var h='<tr><th>Topic</th><th>Baseline (kWh/day)</th><th>After (kWh/day)</th><th>Change (kWh/day)</th><th>Change</th></tr>';
   d.sources.forEach(function(s){
     var b=s.base, a=s.after, use=s.kind==='use'||s.kind==='grid';
@@ -6530,11 +6560,12 @@ function pwBaseDraw(){
   });
   $('pwBaseTable').innerHTML=h;
   var cur=d.sources.filter(function(s){return s.id===PW.btopic;})[0];
-  var bits=['Baseline = every day before '+d.install+' whose readings cover at least '+Math.round(d.min_cover*100)+' % of 24 h; after = the same from '+d.install+' until yesterday. kWh/day is the average energy of those days.'];
+  var bits=['Baseline = every day before '+d.install+' whose readings cover at least '+Math.round(d.min_cover*100)+' % of 24 h; compare = the same kind of days from '+d.cmp_from+' until '+d.cmp_to+'. kWh/day is the average energy of those days.'];
+  if(PW.btopic==='stack') bits.push('Stacked bars: each whole day\u2019s plant energy split into what came from the grid and the rest (solar, and battery if any). Faded bars are baseline days.');
   if(cur && cur.base.n) bits.push(esc(cur.label)+': baseline days '+cur.base.first+' → '+cur.base.last+(cur.after.n?', after days '+cur.after.first+' → '+cur.after.last:'')+'.');
   bits.push('Green means less energy used (or more solar made). Weather, how full the room is and door use also change the numbers, so compare several days.');
   $('pwBaseNote').innerHTML=bits.join(' ');
-  pwBaseChart(cur, d.install);
+  if(PW.btopic==='stack') pwBaseStack(d); else pwBaseChart(cur, d.install);
 }
 function pwBaseChart(s, inst){
   pwKill('base');
@@ -6557,6 +6588,37 @@ function pwBaseChart(s, inst){
             y:{beginAtZero:true,grid:{color:gridClr('y')},ticks:{color:TH.tick,font:axisFont()},
                title:{display:true,text:'kWh per day',color:TH.tick,font:titleFont()}}}}});
 }
+
+function pwBaseStack(d){
+  pwKill('base');
+  var cv=$('pwBaseChart'); if(!cv||typeof Chart==='undefined') return;
+  var st=d.stack||[];
+  var src=function(id){ return d.sources.filter(function(s){return s.id===id;})[0]||{base:{},after:{}}; };
+  var load=src('plant_load'), cn=src('corntrol');
+  var labels=st.map(function(x){ var p=x.day.split('-'); return p[2]+'/'+p[1]; });
+  var cs=pwColor('solar_gen'), cg=pwColor('grid_buy'), cc=pwColor('corntrol');
+  var fade=function(c){ return st.map(function(x){ return x.phase==='base' ? c+'55' : c+'dd'; }); };
+  var sets=[
+    {type:'bar',label:'From solar',data:st.map(function(x){return x.solar;}),backgroundColor:fade(cs),stack:'e',borderRadius:2,maxBarThickness:20,order:3},
+    {type:'bar',label:'From grid',data:st.map(function(x){return x.grid;}),backgroundColor:fade(cg),stack:'e',borderRadius:2,maxBarThickness:20,order:3}
+  ];
+  if(load.base.avg!=null) sets.push({type:'line',label:'Plant load baseline '+pwKwh(load.base.avg),data:st.map(function(){return load.base.avg;}),
+      borderColor:TH.tx2,borderDash:[6,4],borderWidth:1.5,pointRadius:0,order:1,stack:'l1'});
+  sets.push({type:'line',label:'Cold room',data:st.map(function(x){return x.corntrol;}),borderColor:cc,borderWidth:2,
+      pointRadius:2.5,pointBackgroundColor:cc,spanGaps:true,order:0,stack:'l2'});
+  if(cn.base.avg!=null) sets.push({type:'line',label:'Cold room baseline '+pwKwh(cn.base.avg),data:st.map(function(){return cn.base.avg;}),
+      borderColor:cc,borderDash:[3,3],borderWidth:1.2,pointRadius:0,order:1,stack:'l3'});
+  PW.charts.base=new Chart(cv,{data:{labels:labels,datasets:sets},options:{
+    responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},
+    plugins:{legend:{display:true,position:'top',align:'end',labels:{boxWidth:11,boxHeight:11,color:TH.tx2,font:{size:10.5*CH.fsk,weight:'600'}}},
+             tooltip:{callbacks:{
+               title:function(i){ var x=st[i[0].dataIndex]; return x.day+(x.phase==='base'?'  (baseline)':'  (compare)'); },
+               label:function(x){ return x.dataset.label.replace(/ [\d.]+$/,'')+': '+pwKwh(x.parsed.y)+' kWh'; },
+               footer:function(i){ var x=st[i[0].dataIndex]; return 'Plant load '+pwKwh(x.load)+' kWh, '+Math.round(x.solar/x.load*100||0)+'\u200a% from solar'; }}}},
+    scales:{x:{stacked:true,grid:{display:false},ticks:{color:TH.tick,font:axisFont(),maxRotation:0,autoSkip:true}},
+            y:{stacked:true,beginAtZero:true,grid:{color:gridClr('y')},ticks:{color:TH.tick,font:axisFont()},
+               title:{display:true,text:'kWh per day',color:TH.tick,font:titleFont()}}}}});
+}
 function wireBaseline(){
   if(!$('pwInst')) return;
   $('pwInst').value=PW.inst; $('pwInst').max=fmtDate(new Date());
@@ -6564,6 +6626,10 @@ function wireBaseline(){
   $('pwInst').onchange=function(){ if(this.value){ PW.inst=this.value; pwSave(); pwBaseline(true); } };
   $('pwMinCov').onchange=function(){ PW.mincov=this.value; pwSave(); pwBaseline(true); };
   $('pwBTopic').onchange=function(){ PW.btopic=this.value; pwSave(); pwBaseDraw(); };
+  var cmp=function(){ PW.cmpFrom=$('pwCmpFrom').value; PW.cmpTo=$('pwCmpTo').value;
+    if(PW.cmpFrom && PW.cmpTo && PW.cmpTo<PW.cmpFrom){ var z=PW.cmpFrom; PW.cmpFrom=PW.cmpTo; PW.cmpTo=z; }
+    pwSave(); pwBaseline(true); };
+  $('pwCmpFrom').onchange=cmp; $('pwCmpTo').onchange=cmp;
 }
 
 function pwPage(page){
