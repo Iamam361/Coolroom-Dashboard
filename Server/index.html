@@ -795,7 +795,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
         <div class="toprow">
           <div>
             <div class="h1"><span>View graph</span></div>
-            <p class="sub" id="dtSub">Ctrl + scroll to zoom, drag to pan, shift+drag to box-zoom.</p>
+            <p class="sub" id="dtSub">Drag across the graph to zoom into that range. Ctrl + scroll to zoom, shift + drag to pan.</p>
           </div>
           <div class="right">
             <span class="pill" id="pointsPill">—</span>
@@ -883,7 +883,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
         </div>
 
         <div class="card ch pad" style="margin-bottom:16px">
-          <div class="sect">Power over the period <span style="text-transform:none;letter-spacing:0;font-weight:500;color:var(--tx3)">— Ctrl + scroll to zoom, drag to pan, Shift + drag to box-zoom</span></div>
+          <div class="sect">Power over the period <span style="text-transform:none;letter-spacing:0;font-weight:500;color:var(--tx3)">— drag across the graph to zoom into that range; the figures follow the zoom. Ctrl + scroll to zoom, Shift + drag to pan</span></div>
           <div class="cv" style="height:300px"><canvas id="pwLine"></canvas></div>
         </div>
         <div class="pwgrid">
@@ -1390,7 +1390,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
                       <option value="wheel">Wheel alone zooms</option>
                       <option value="off">Never zooms</option>
                     </select>
-                    <div class="note">Dragging, shift+drag and pinch always zoom, whatever this is set to.</div>
+                    <div class="note">Dragging across the graph and pinching always zoom, whatever this is set to. Shift + drag pans.</div>
                   </div>
                 </div>
                 <div class="optrow" style="margin-top:15px">
@@ -1676,7 +1676,21 @@ function applyRoom(room){
   });
   ROOM_COMBO_DEFAULT=((room.combo||{}).series||[]).map(function(x){ return x.k; });
   buildCombo();
+  applyRoomPower(room);
   if(typeof ctlRoomSync==='function') ctlRoomSync();
+}
+
+/* ADDED 02/12/2026: the Power page is the cool room's (main meter + solar +
+   cold room). The gas rig has no power feed of its own, so showing it there
+   just displayed cool-room figures under a gas heading. The server sends
+   room.power=false for such rooms; hide the page, its nav buttons and the
+   overview card, and step off the page if it is open. */
+function applyRoomPower(room){
+  var on = (room.power !== false);
+  Array.prototype.forEach.call(document.querySelectorAll('[data-go="power"]'),
+    function(b){ b.style.display = on ? '' : 'none'; });
+  var card=$('ovPower'); if(card) card.style.display = on ? '' : 'none';
+  if(!on && S.page==='power') go('overview',true);
 }
 
 /* ---- sampling positions ----------------------------------------------
@@ -1800,8 +1814,13 @@ var SPANS=[
   {id:'6h', label:'Last 6 hours',   ms:6*3600e3},
   {id:'12h',label:'Last 12 hours',  ms:12*3600e3},
   {id:'24h',label:'Last 24 hours',  ms:24*3600e3},
+  {id:'2d', label:'Last 2 days',    ms:2*24*3600e3},
   {id:'7d', label:'Last 7 days',    ms:7*24*3600e3},
+  {id:'15d',label:'Last 15 days',   ms:15*24*3600e3},
   {id:'30d',label:'Last 30 days',   ms:30*24*3600e3},
+  {id:'60d',label:'Last 2 months',  ms:60*24*3600e3},
+  {id:'180d',label:'Last 6 months', ms:180*24*3600e3},
+  {id:'365d',label:'Last 1 year',   ms:365*24*3600e3},
   {id:'all',label:'All history',    ms:null}
 ];
 var LS='coolroom_v2';
@@ -2495,11 +2514,13 @@ function chartOpts(g){
       legend:{display:false},
       zoom:{
         limits:{x:{minRange:30000}},
-        pan:{enabled:true,mode:'x',onPanComplete:function(c){afterZoom(g.id,c.chart);}},
+        /* CHANGED 02/12/2026: plain drag now boxes a range to zoom into,
+           which is what people reach for first. Panning moved to shift+drag. */
+        pan:{enabled:true,mode:'x',modifierKey:'shift',onPanComplete:function(c){afterZoom(g.id,c.chart);}},
         zoom:{wheel:{enabled:CH.wheel!=='off',speed:0.12,
                      modifierKey:(CH.wheel==='ctrl'?'ctrl':undefined)},
               pinch:{enabled:true},
-              drag:{enabled:true,modifierKey:'shift',backgroundColor:hexA(TH.accent,0.15),
+              drag:{enabled:true,backgroundColor:hexA(TH.accent,0.15),
                     borderColor:TH.accent,borderWidth:1},
               mode:'x', onZoomComplete:function(c){afterZoom(g.id,c.chart);}}
       },
@@ -2806,10 +2827,10 @@ function stampSpans(){
   });
 }
 function zoomHint(){
-  var w = CH.wheel==='off'  ? 'drag to pan'
-        : CH.wheel==='ctrl' ? 'ctrl + scroll to zoom · drag to pan'
-        :                     'scroll to zoom · drag to pan';
-  return w+' · shift+drag to box-zoom · pinch on touch · data reloads to match the view';
+  var w = CH.wheel==='off'  ? 'drag to zoom into a range'
+        : CH.wheel==='ctrl' ? 'ctrl + scroll to zoom · drag to zoom into a range'
+        :                     'scroll to zoom · drag to zoom into a range';
+  return w+' · shift+drag to pan · pinch on touch · data reloads to match the view';
 }
 /* After a zoom or pan settles, fetch the readings for the range now on
    screen: zooming in gives finer data, zooming out brings in more. */
@@ -6245,10 +6266,10 @@ function pwLineOpts(title,unit,dec,r){
      pinch, Shift+drag to box-zoom, drag to pan; both charts move together */
   o.plugins.zoom={
     limits:{x:{minRange:60000}},
-    pan:{enabled:true,mode:'x',onPanComplete:function(c){pwAfterZoom(c.chart);}},
+    pan:{enabled:true,mode:'x',modifierKey:'shift',onPanComplete:function(c){pwAfterZoom(c.chart);}},
     zoom:{wheel:{enabled:CH.wheel!=='off',speed:0.12,modifierKey:(CH.wheel==='ctrl'?'ctrl':undefined)},
           pinch:{enabled:true},
-          drag:{enabled:true,modifierKey:'shift',backgroundColor:hexA(TH.accent,0.15),borderColor:TH.accent,borderWidth:1},
+          drag:{enabled:true,backgroundColor:hexA(TH.accent,0.15),borderColor:TH.accent,borderWidth:1},
           mode:'x',onZoomComplete:function(c){pwAfterZoom(c.chart);}}};
   o.plugins.legend={display:true,position:'top',align:'end',
     labels:{boxWidth:11,boxHeight:11,usePointStyle:true,pointStyle:'line',
@@ -6276,8 +6297,20 @@ function pwAfterZoom(chart){
 }
 async function pwDetail(r){
   var seq=++PW.zseq;
+  /* CHANGED 02/12/2026: the numbers follow the zoom. Ask the server for a
+     summary of exactly the range on screen and redraw the tiles, the table
+     and the day bars from it. Before this only the lines zoomed while every
+     figure stayed on the whole period, which reads as a bug. */
+  var zr={from:r.from, to:r.to, label:'the zoomed range'};
+  var sum=null;
+  try{ sum=await pwFetch(zr,PW.hours); }catch(e){ sum=null; }
   var so=await pwRows('solar',r,1500), cn=await pwRows('corntrol',r,1500), cr=await pwRows('coolroom',r,1500);
   if(seq!==PW.zseq || !PW.zoomed) return;
+  if(sum){
+    PW.sum=sum;
+    pwRenderTiles(sum,zr); pwRenderTable(sum,zr); pwDrawDays(sum);
+    var pill=$('pwPill'); if(pill) pill.textContent='Zoomed · '+fmtDT(zr.from,false)+' → '+fmtDT(zr.to,false);
+  }
   pwFill(so,cn,cr);
 }
 function pwResetZoom(){
@@ -6477,6 +6510,7 @@ function wirePower(){
 }
 function pwPage(page){
   if(!S.started) return;
+  if(ROOM && ROOM.power===false) return;     /* ADDED: no power feed here */
   if(page==='power') pwShow(true);
   if(page==='overview') ovPwLoad(false);
 }

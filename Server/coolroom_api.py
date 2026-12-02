@@ -198,6 +198,9 @@ ROOMS = [
     },
     {
         "id": "gas",
+        # ADDED 02/12/2026: the power page is solar + cold room + cool room.
+        # The gas rig has no power feed, so it is hidden while this room is open.
+        "power": False,
         "name": "Mitr Phol gas sensor",
         "short": "Gas sensor",
         "dir": GAS_DIR,
@@ -212,7 +215,12 @@ ROOMS = [
             ch("o2",      "O2(%Vol)",            "Oxygen",               "%Vol",  2),
             ch("co2",     "CO2(ppm)",            "Carbon dioxide",       "ppm",   2),
             ch("etoh",    "EtOH(ppm)",           "Ethanol",              "ppm",   2),
-            ch("voc",     "VOC(ppm)",            "VOC",                  "ppm",   2),
+            ch("voc",     "VOC(ppm)",            "VOC (TB200B)",         "ppm",   2),
+            # ADDED 02/12/2026 - SGX_EVAL_EC board; it replaced the TB200B on the node,
+            # so "voc" above stops updating and these three carry the VOC reading.
+            ch("voc_sgx",    "VOC_SGX(ppm)",     "VOC (SGX)",              "ppm",  2),
+            ch("voc_sgx_ua", "VOC_SGX_I(uA)",    "VOC (SGX) current",      "\u00b5A", 3, diag=True),
+            ch("voc_sgx_t",  "VOC_SGX_Temp(C)",  "VOC (SGX) sensor temp",  "\u00b0C", 2, diag=True),
             ch("temp",    "Temp_SHT31(C)",       "Temperature",          "°C", 2),
             ch("rh",      "RH(%)",               "Humidity",             "%",     2),
             ch("flow",    "Flow(m/s)",           "Flow",                 "m/s",   2),
@@ -237,6 +245,10 @@ ROOMS = [
              "icon": "i-gas",  "cls": "gas3", "series": [{"k": "o2",  "label": "O₂"}]},
             {"id": "CO2",  "title": "Carbon dioxide",  "short": "CO₂", "unit": "ppm", "dec": 2,
              "icon": "i-gas",  "cls": "gas4", "series": [{"k": "co2", "label": "CO₂"}]},
+            {"id": "VOCSGX", "title": "VOC (SGX)", "short": "VOC SGX", "unit": "ppm", "dec": 2,
+             "icon": "i-gas", "cls": "gas6", "series": [{"k": "voc_sgx", "label": "VOC (SGX)"}]},
+            {"id": "VOCSGXD", "title": "VOC (SGX) cell current", "short": "VOC SGX I", "unit": "\u00b5A", "dec": 3,
+             "icon": "i-gas", "cls": "gas6", "diag": True, "series": [{"k": "voc_sgx_ua", "label": "Cell current"}]},
             {"id": "ETOH", "title": "Ethanol",         "short": "EtOH",  "unit": "ppm",  "dec": 2,
              "icon": "i-gas",  "cls": "gas5", "series": [{"k": "etoh","label": "Ethanol"}]},
             {"id": "VOC",  "title": "VOC",             "short": "VOC",   "unit": "ppm",  "dec": 2,
@@ -645,6 +657,7 @@ def room_public(room):
         "family": room.get("family"),
         "channels": [{k: v for k, v in c.items() if k not in ("col", "esp")} for c in room["channels"]],
         "control": bool(room.get("control")),
+        "power": bool(room.get("power", True)),   # ADDED: is the Power page meaningful here?
         "hidden": bool(room.get("hidden")),
         "groups": room["groups"],
         "combo": room.get("combo"),
