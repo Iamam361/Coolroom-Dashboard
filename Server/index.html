@@ -6467,17 +6467,31 @@ function pwBuildDate(){
   sel.innerHTML=h;
   sel.value=PW.date; if(sel.value!==PW.date){ PW.date='live'; sel.value='live'; }
 }
+/* date boxes: wait until the user has finished typing or picking (a pause,
+   Enter or leaving the box) before reloading, and never rewrite the box
+   that is being edited -- otherwise each typed digit reloads the page and
+   the half-typed date gets replaced */
+function pwDateIn(id,fn){
+  var e=$(id), tm=null; if(!e) return;
+  var go=function(){ clearTimeout(tm); tm=null;
+    if(e.value && e.value.slice(0,4)<'2020') return;
+    fn(); };
+  e.onchange=function(){ clearTimeout(tm); tm=setTimeout(go,900); };
+  e.onblur=function(){ if(tm) go(); };
+  e.onkeydown=function(ev){ if(ev.key==='Enter'){ ev.preventDefault(); go(); } };
+}
+function pwSetDate(id,v){ var e=$(id); if(e && document.activeElement!==e) e.value=v; }
 function pwSyncUI(){
   var live=PW.date==='live', multi=PW.date==='multi', day=!live&&!multi;
   $('pwSpanW').style.display=live?'':'none';
   $('pwFromHW').style.display=day?'':'none'; $('pwToHW').style.display=day?'':'none';
   if(multi && !PW.from){ var d=new Date(); PW.to=fmtDate(d); d.setDate(d.getDate()-6); PW.from=fmtDate(d); }
   /* the two calendars always show the days the page is covering */
-  if(multi){ $('pwFrom').value=PW.from; $('pwTo').value=PW.to; }
+  if(multi){ pwSetDate('pwFrom',PW.from); pwSetDate('pwTo',PW.to); }
   else {
     var r=pwPageRange();
-    $('pwFrom').value=fmtDate(new Date(r.from));
-    $('pwTo').value=fmtDate(new Date(Math.max(r.from, r.to-1)));
+    pwSetDate('pwFrom',fmtDate(new Date(r.from)));
+    pwSetDate('pwTo',fmtDate(new Date(Math.max(r.from, r.to-1))));
   }
   $('pwFrom').max=$('pwTo').max=fmtDate(new Date());
   $('pwHours').value=PW.hours;
@@ -6523,8 +6537,8 @@ function wirePower(){
     PW.from=f; PW.to=t; PW.date='multi'; PW.shift=0;
     $('pwDate').value='multi'; pwSyncUI(); pwSave(); pwShow(true);
   }
-  $('pwFrom').onchange=pwRangePicked;
-  $('pwTo').onchange=pwRangePicked;
+  pwDateIn('pwFrom',pwRangePicked);
+  pwDateIn('pwTo',pwRangePicked);
   $('pwHours').onchange=function(){ PW.hours=this.value; pwSave(); pwShow(true); };
   $('pwPrev').onclick=function(){ pwMove(-1); };
   $('pwNext').onclick=function(){ pwMove(1); };
@@ -6563,9 +6577,9 @@ function pwBaseDraw(){
   if(!d.sources.some(function(s){return s.id===PW.btopic;})) PW.btopic=(d.sources.some(function(s){return s.id==='plant_load';})?'plant_load':(d.sources[0]||{}).id);
   sel.value=PW.btopic;
   $('pwBMode').value=PW.bmode;
-  $('pwCmpFrom').value=d.cmp_from; $('pwCmpTo').value=d.cmp_to;
+  pwSetDate('pwCmpFrom',d.cmp_from); pwSetDate('pwCmpTo',d.cmp_to);
   var bd=[]; d.sources.forEach(function(s){ if(s.base.n){ bd.push(s.base.first); bd.push(s.base.last); } }); bd.sort();
-  $('pwBaseFrom').value=PW.baseFrom||bd[0]||''; $('pwBaseTo').value=PW.baseTo||d.base_to||'';
+  pwSetDate('pwBaseFrom',PW.baseFrom||bd[0]||''); pwSetDate('pwBaseTo',PW.baseTo||d.base_to||'');
   $('pwBaseFrom').max=$('pwBaseTo').max=d.base_to||'';
   ['pwBaseFrom','pwBaseTo','pwMinCov'].forEach(function(id){ $(id).disabled=man; });
   var U=' <small style="color:var(--tx3);font-weight:500">kWh/day</small>';
@@ -6631,7 +6645,7 @@ function pwBaseStack(d){
   var cv=$('pwBaseStackChart'); if(!cv||typeof Chart==='undefined') return;
   var all=d.stack||[];
   if(all.length){ $('pwStFrom').min=$('pwStTo').min=all[0].day; $('pwStFrom').max=$('pwStTo').max=all[all.length-1].day; }
-  $('pwStFrom').value=PW.stFrom||(all[0]||{}).day||''; $('pwStTo').value=PW.stTo||(all[all.length-1]||{}).day||'';
+  pwSetDate('pwStFrom',PW.stFrom||(all[0]||{}).day||''); pwSetDate('pwStTo',PW.stTo||(all[all.length-1]||{}).day||'');
   var st=all.filter(function(x){ return (!PW.stFrom||x.day>=PW.stFrom)&&(!PW.stTo||x.day<=PW.stTo); });
   var lb=pwBaseFor('plant_load'), cb=pwBaseFor('corntrol');
   var load={base:{avg:lb}}, cn={base:{avg:cb}};
@@ -6661,24 +6675,24 @@ function pwBaseStack(d){
 }
 function wireBaseline(){
   if(!$('pwInst')) return;
-  $('pwInst').value=PW.inst; $('pwInst').max=fmtDate(new Date());
+  pwSetDate('pwInst',PW.inst); $('pwInst').max=fmtDate(new Date());
   $('pwMinCov').value=PW.mincov;
-  $('pwInst').onchange=function(){ if(this.value){ PW.inst=this.value; pwSave(); pwBaseline(true); } };
+  pwDateIn('pwInst',function(){ var v=$('pwInst').value; if(v){ PW.inst=v; pwSave(); pwBaseline(true); } });
   $('pwMinCov').onchange=function(){ PW.mincov=this.value; pwSave(); pwBaseline(true); };
   $('pwBTopic').onchange=function(){ PW.btopic=this.value; pwSave(); pwBaseDraw(); };
   var cmp=function(){ PW.cmpFrom=$('pwCmpFrom').value; PW.cmpTo=$('pwCmpTo').value;
     if(PW.cmpFrom && PW.cmpTo && PW.cmpTo<PW.cmpFrom){ var z=PW.cmpFrom; PW.cmpFrom=PW.cmpTo; PW.cmpTo=z; }
     pwSave(); pwBaseline(true); };
-  $('pwCmpFrom').onchange=cmp; $('pwCmpTo').onchange=cmp;
+  pwDateIn('pwCmpFrom',cmp); pwDateIn('pwCmpTo',cmp);
   $('pwBMode').onchange=function(){ PW.bmode=this.value; pwSave(); pwBaseDraw(); };
   var stf=function(){ PW.stFrom=$('pwStFrom').value; PW.stTo=$('pwStTo').value;
     if(PW.stFrom && PW.stTo && PW.stTo<PW.stFrom){ var z=PW.stFrom; PW.stFrom=PW.stTo; PW.stTo=z; }
     pwSave(); if(PW_BASE) pwBaseStack(PW_BASE); };
-  $('pwStFrom').onchange=stf; $('pwStTo').onchange=stf;
+  pwDateIn('pwStFrom',stf); pwDateIn('pwStTo',stf);
   var bas=function(){ PW.baseFrom=$('pwBaseFrom').value; PW.baseTo=$('pwBaseTo').value;
     if(PW.baseFrom && PW.baseTo && PW.baseTo<PW.baseFrom){ var z=PW.baseFrom; PW.baseFrom=PW.baseTo; PW.baseTo=z; }
     pwSave(); pwBaseline(true); };
-  $('pwBaseFrom').onchange=bas; $('pwBaseTo').onchange=bas;
+  pwDateIn('pwBaseFrom',bas); pwDateIn('pwBaseTo',bas);
 }
 
 function pwPage(page){
