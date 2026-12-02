@@ -12,6 +12,12 @@ only as a salted hash in control.json next to this file. Set it with:
 Without control.json the controls stay switched off.
 
 Endpoints
+  Every /api/ address needs the dashboard sign-in (cookie), except:
+  POST /api/auth/login  {"user","password","remember"}    -> sets the session cookie
+  POST /api/auth/logout                                   -> ends it
+  GET  /api/auth/me                                       -> who is signed in (401 if nobody)
+  Set the username/password on the server: python3 coolroom_api.py --set-web-login
+
   GET /api/rooms                                          -> room list + channel definitions
   GET /api/days?room=<id>                                 -> ["2026-11-05", ...]
   GET /api/latest?room=<id>                               -> newest reading
@@ -1139,6 +1145,127 @@ class Guard:
 GUARD = Guard()
 
 
+# ---------------------------------------------------------------- web sign-in
+WEB_LOGIN_FILE = os.path.join(HERE, "web_login.json")      # who may open the dashboard
+WEB_SESS_FILE  = os.path.join(HERE, "web_sessions.json")   # open sessions (hashed ids)
+WEB_COOKIE     = "crs"
+WEB_TTL_SHORT  = 12 * 3600          # "keep me signed in" off
+WEB_TTL_LONG   = 30 * 86400         # "keep me signed in" on
+
+
+class WebAuth:
+    """Dashboard sign-in checked here on the server, so the data under /api/
+    is only served to someone who has signed in. The session id travels in an
+    HttpOnly cookie the page's scripts cannot read; only its hash is stored.
+
+    web_login.json is {"user": "...", "algo": "pbkdf2-sha256", "iter", "salt",
+    "hash"} (set with --set-web-login) or the older {"user", "algo": "sha256-v1",
+    "hash"}. Per address: 5 wrong tries -> 15 min wait; 30 wrong tries from
+    everyone in an hour -> sign-in off for an hour."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.sess = {}
+        self.fails = {}
+        self.all_fails = []
+        self.global_until = 0
+        try:
+            with open(WEB_SESS_FILE, encoding="utf-8") as fh:
+                d = json.load(fh)
+            now = time.time()
+            self.sess = {k: v for k, v in d.items() if isinstance(v, dict) and v.get("exp", 0) > now}
+        except (OSError, ValueError):
+            pass
+
+    @staticmethod
+    def stored():
+        try:
+            with open(WEB_LOGIN_FILE, encoding="utf-8") as fh:
+                d = json.load(fh)
+            return d if d.get("user") and d.get("hash") else None
+        except (OSError, ValueError):
+            return None
+
+    @staticmethod
+    def _key(tok):
+        return hashlib.sha256(("crs|" + tok).encode("utf-8")).hexdigest()
+
+    def _save(self):
+        try:
+            tmp = WEB_SESS_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(self.sess, fh)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, WEB_SESS_FILE)
+        except OSError as e:
+            sys.stderr.write(f"web sessions not saved: {e!r}\n")
+
+    def check(self, user, password):
+        d = self.stored()
+        if not d or not user or not password:
+            return None
+        u = str(user).strip().lower()
+        if u != str(d["user"]).strip().lower():
+            return None
+        if d.get("algo") == "sha256-v1":
+            h = hashlib.sha256(("coolroom-v1|" + u + "|" + password).encode("utf-8")).hexdigest()
+        else:
+            h = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"),
+                                    bytes.fromhex(d["salt"]), int(d["iter"])).hex()
+        return d["user"] if hmac.compare_digest(h, d["hash"]) else None
+
+    def login(self, ip, user, password, remember):
+        now = time.time()
+        with self.lock:
+            if now < self.global_until:
+                return 429, "too many wrong sign-ins recently — try again in %d min" % \
+                    (int((self.global_until - now) / 60) + 1), None
+            mine = [t for t in self.fails.get(ip, []) if now - t < 900]
+            self.fails[ip] = mine
+            if len(mine) >= 5:
+                return 429, "too many wrong tries — try again in %d min" % \
+                    (int((900 - (now - mine[0])) / 60) + 1), None
+        if not self.stored():
+            return 503, "no dashboard sign-in is set on the server", None
+        name = self.check(user, password)
+        with self.lock:
+            if not name:
+                self.fails.setdefault(ip, []).append(now)
+                self.all_fails = [t for t in self.all_fails if now - t < 3600] + [now]
+                if len(self.all_fails) >= 30:
+                    self.global_until = now + 3600
+                return 401, "That username and password don't match.", None
+            self.fails.pop(ip, None)
+            tok = secrets.token_urlsafe(32)
+            ttl = WEB_TTL_LONG if remember else WEB_TTL_SHORT
+            self.sess = {k: v for k, v in self.sess.items() if v.get("exp", 0) > now}
+            self.sess[self._key(tok)] = {"u": name, "exp": now + ttl, "rem": bool(remember)}
+            self._save()
+            return 200, "signed in", {"tok": tok, "u": name, "exp": now + ttl, "rem": bool(remember), "ttl": ttl}
+
+    def session(self, tok):
+        if not tok:
+            return None
+        with self.lock:
+            v = self.sess.get(self._key(tok))
+            if not v or v.get("exp", 0) < time.time():
+                return None
+            return v
+
+    def logout(self, tok):
+        with self.lock:
+            if self.sess.pop(self._key(tok or ""), None) is not None:
+                self._save()
+
+    def logout_all(self):
+        with self.lock:
+            self.sess = {}
+            self._save()
+
+
+WEB = WebAuth()
+
+
 def control_log(ip, room, cmd, value, result):
     line = "%s  %-15s  %s  %s=%s  %s\n" % (
         datetime.now(TZ).strftime("%Y-%m-%d %H:%M:%S"), ip, room, cmd, value, result)
@@ -1538,9 +1665,22 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Cache-Control", "no-store")
+        for k, v in getattr(self, "_xh", []):
+            self.send_header(k, v)
+        self._xh = []
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
+
+    def _tok(self):
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == WEB_COOKIE:
+                return v
+        return ""
+
+    def _signed_in(self):
+        return WEB.session(self._tok())
 
     def _json(self, obj, code=200):
         self._send(code, json.dumps(obj, separators=(",", ":")))
@@ -1550,6 +1690,15 @@ class Handler(BaseHTTPRequestHandler):
         q = parse_qs(u.query)
         path = u.path
         try:
+            if path == "/api/auth/me":
+                v = self._signed_in()
+                if not v:
+                    return self._json({"ok": False, "set": bool(WebAuth.stored())}, 401)
+                return self._json({"ok": True, "user": v["u"], "exp": int(v["exp"] * 1000), "rem": v["rem"]})
+            # every other /api/ address needs a signed-in session
+            if path.startswith("/api/") and not self._signed_in():
+                return self._json({"error": "sign in first"}, 401)
+
             if path == "/api/rooms":
                 return self._json({
                     "rooms": [room_public(r) for r in ROOMS],
@@ -1689,6 +1838,26 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get("X-Requested-With") != "coolroom":
                 return self._json({"ok": False, "error": "missing header"}, 403)
 
+            if path == "/api/auth/login":
+                code, msg, info = WEB.login(self._ip(), str(body.get("user") or ""),
+                                            str(body.get("password") or ""), bool(body.get("remember")))
+                if code != 200:
+                    sys.stderr.write(f"web sign-in refused from {self._ip()}: {msg}\n")
+                    return self._json({"ok": False, "message": msg}, code)
+                ck = f"{WEB_COOKIE}={info['tok']}; Path=/; HttpOnly; SameSite=Strict"
+                if info["rem"]:
+                    ck += f"; Max-Age={info['ttl']}"
+                self._xh = [("Set-Cookie", ck)]
+                return self._json({"ok": True, "user": info["u"], "exp": int(info["exp"] * 1000), "rem": info["rem"]})
+
+            if path == "/api/auth/logout":
+                WEB.logout(self._tok())
+                self._xh = [("Set-Cookie", f"{WEB_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0")]
+                return self._json({"ok": True})
+
+            if path.startswith("/api/") and not self._signed_in():
+                return self._json({"ok": False, "error": "sign in first"}, 401)
+
             if path == "/api/control/unlock":
                 code, msg, tok = GUARD.unlock(self._ip(), str(body.get("password") or ""))
                 control_log(self._ip(), "-", "unlock", "", msg)
@@ -1737,10 +1906,39 @@ class Handler(BaseHTTPRequestHandler):
         sys.stderr.write("%s %s\n" % (self.log_date_time_string(), fmt % args))
 
 
+def set_web_login_cli():
+    print("Set the dashboard sign-in (username and password for the web page and its data).")
+    user = input("Username: ").strip()
+    if not user:
+        print("Empty username — nothing changed."); return 1
+    p1 = getpass.getpass("New password: ")
+    p2 = getpass.getpass("Type it again: ")
+    if len(p1) < 8:
+        print("Use at least 8 characters — nothing changed."); return 1
+    if p1 != p2:
+        print("The two entries differ — nothing changed."); return 1
+    d = Guard.make(p1); d["user"] = user
+    with open(WEB_LOGIN_FILE, "w", encoding="utf-8") as fh:
+        json.dump(d, fh)
+    os.chmod(WEB_LOGIN_FILE, 0o600)
+    try:
+        os.remove(WEB_SESS_FILE)            # everyone signs in again with the new password
+    except OSError:
+        pass
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        st = os.stat(HERE)
+        os.chown(WEB_LOGIN_FILE, st.st_uid, st.st_gid)
+    print("Saved to", WEB_LOGIN_FILE, "— now restart the service:")
+    print("  sudo systemctl restart coolroom")
+    return 0
+
+
 def main():
     global FEEDS
     if "--set-control-password" in sys.argv:
         sys.exit(set_password_cli())
+    if "--set-web-login" in sys.argv:
+        sys.exit(set_web_login_cli())
     feed_rooms = [r for r in ROOMS if r.get("feed")]
     if feed_rooms and os.environ.get("COOLROOM_FEEDS_OFF") != "1":
         FEEDS = FeedLogger(feed_rooms)
@@ -1764,6 +1962,7 @@ def main():
             DEVICES[r["id"]].mqtt.start()
             print(f"  {r['id']:9s} control via {MQTT_HOST}:{MQTT_PORT} {r['control']['base']}"
                   f"  password {'set' if Guard.stored() else 'NOT SET - controls off'}", flush=True)
+    print(f"  sign-in   {'set for ' + WebAuth.stored()['user'] if WebAuth.stored() else 'NOT SET - nobody can open the data'}", flush=True)
     print(f"rooms api listening on port {PORT}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
 
