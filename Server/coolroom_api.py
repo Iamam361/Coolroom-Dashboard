@@ -1461,7 +1461,7 @@ def power_summary(frm, to, solar_only=False):
 
 
 
-def power_baseline(install, min_cover=0.9, cmp_from=None, cmp_to=None):
+def power_baseline(install, min_cover=0.9, cmp_from=None, cmp_to=None, base_from=None, base_to=None):
     """Energy per whole day before and after a date, per source.
 
     A day counts only when its readings cover at least min_cover of the 24 h,
@@ -1475,10 +1475,13 @@ def power_baseline(install, min_cover=0.9, cmp_from=None, cmp_to=None):
     yday = (today - timedelta(days=1)).isoformat()
     cmp_lo = max(install, cmp_from or install)
     cmp_hi = min(yday, cmp_to or yday)
+    last_before = (datetime.strptime(install, "%Y-%m-%d").date() - timedelta(days=1)).isoformat()
+    base_lo = base_from or "2000-01-01"
+    base_hi = min(last_before, base_to or last_before)
     res = []
     for src in summ["sources"]:
         sid = src["id"]
-        if src["kind"] == "batt" and not src["points"]:
+        if src["kind"] == "batt" and not any(d["kwh"].get(sid) for d in summ["days"]):
             continue
         per = {"base": [], "after": []}
         for d in summ["days"]:
@@ -1486,7 +1489,8 @@ def power_baseline(install, min_cover=0.9, cmp_from=None, cmp_to=None):
             if v is None or c < min_cover:
                 continue
             if d["day"] < install:
-                per["base"].append((d["day"], v))
+                if base_lo <= d["day"] <= base_hi:
+                    per["base"].append((d["day"], v))
             elif cmp_lo <= d["day"] <= cmp_hi:
                 per["after"].append((d["day"], v))
         def stats(xs):
@@ -1511,14 +1515,16 @@ def power_baseline(install, min_cover=0.9, cmp_from=None, cmp_to=None):
         load, grid = d["kwh"].get("plant_load"), d["kwh"].get("grid_buy")
         if load is None or grid is None or cl < min_cover or cg < min_cover:
             continue
-        ph = "base" if d["day"] < install else ("after" if cmp_lo <= d["day"] <= cmp_hi else None)
+        ph = ("base" if base_lo <= d["day"] <= base_hi else None) if d["day"] < install else \
+             ("after" if cmp_lo <= d["day"] <= cmp_hi else None)
         if not ph:
             continue
         cn = d["kwh"].get("corntrol") if d["cover"].get("corntrol", 0) >= min_cover else None
         stack.append({"day": d["day"], "phase": ph, "load": load, "grid": round(min(grid, load), 3),
                       "solar": round(max(0.0, load - grid), 3), "corntrol": cn})
     return {"install": install, "min_cover": min_cover, "until": today.isoformat(),
-            "cmp_from": cmp_lo, "cmp_to": cmp_hi, "sources": res, "stack": stack}
+            "cmp_from": cmp_lo, "cmp_to": cmp_hi, "base_from": base_from, "base_to": base_hi,
+            "sources": res, "stack": stack}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1594,10 +1600,12 @@ class Handler(BaseHTTPRequestHandler):
                     mc = 0.9
                 cf = q.get("cmp_from", [""])[0] or None
                 ct = q.get("cmp_to", [""])[0] or None
-                for v in (cf, ct):
+                bf = q.get("base_from", [""])[0] or None
+                bt = q.get("base_to", [""])[0] or None
+                for v in (cf, ct, bf, bt):
                     if v and not re.match(r"^\d{4}-\d{2}-\d{2}$", v):
                         return self._json({"error": "dates must be YYYY-MM-DD"}, 400)
-                return self._json(power_baseline(inst, mc, cf, ct))
+                return self._json(power_baseline(inst, mc, cf, ct, bf, bt))
 
             if path == "/api/power/solar-windows":
                 now = int(datetime.now(timezone.utc).timestamp() * 1000)
