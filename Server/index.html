@@ -795,7 +795,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
         <div class="toprow">
           <div>
             <div class="h1"><span>View graph</span></div>
-            <p class="sub" id="dtSub">Drag across the graph to zoom into that range. Ctrl + scroll to zoom, shift + drag to pan.</p>
+            <p class="sub" id="dtSub">Ctrl + scroll to zoom, drag to pan, shift+drag to box-zoom.</p>
           </div>
           <div class="right">
             <span class="pill" id="pointsPill">—</span>
@@ -882,8 +882,25 @@ body.locked .shell,body.locked .mnav{display:none!important}
           <div class="note" id="pwNote" style="margin-top:11px"></div>
         </div>
 
+        <div class="card pad" id="pwBase" style="margin-bottom:16px">
+          <div class="sect">Baseline: before and after installing your product</div>
+          <div class="toolbar" style="margin:4px 0 12px">
+            <div><label for="pwInst">Product installed on</label><input type="date" id="pwInst"></div>
+            <div><label for="pwMinCov">A day counts when readings cover</label><select id="pwMinCov">
+              <option value="0.8">at least 80 % of 24 h</option>
+              <option value="0.9">at least 90 % of 24 h</option>
+              <option value="0.95">at least 95 % of 24 h</option>
+              <option value="0.99">the whole 24 h</option>
+            </select></div>
+            <div><label for="pwBTopic">Graph</label><select id="pwBTopic"></select></div>
+          </div>
+          <table class="stats" id="pwBaseTable"></table>
+          <div class="cv" style="height:260px;margin-top:14px"><canvas id="pwBaseChart"></canvas></div>
+          <div class="note" id="pwBaseNote" style="margin-top:10px"></div>
+        </div>
+
         <div class="card ch pad" style="margin-bottom:16px">
-          <div class="sect">Power over the period <span style="text-transform:none;letter-spacing:0;font-weight:500;color:var(--tx3)">— drag across the graph to zoom into that range; the figures follow the zoom. Ctrl + scroll to zoom, Shift + drag to pan</span></div>
+          <div class="sect">Power over the period <span style="text-transform:none;letter-spacing:0;font-weight:500;color:var(--tx3)">— Ctrl + scroll to zoom, drag to pan, Shift + drag to box-zoom</span></div>
           <div class="cv" style="height:300px"><canvas id="pwLine"></canvas></div>
         </div>
         <div class="pwgrid">
@@ -1390,7 +1407,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
                       <option value="wheel">Wheel alone zooms</option>
                       <option value="off">Never zooms</option>
                     </select>
-                    <div class="note">Dragging across the graph and pinching always zoom, whatever this is set to. Shift + drag pans.</div>
+                    <div class="note">Dragging, shift+drag and pinch always zoom, whatever this is set to.</div>
                   </div>
                 </div>
                 <div class="optrow" style="margin-top:15px">
@@ -1676,21 +1693,7 @@ function applyRoom(room){
   });
   ROOM_COMBO_DEFAULT=((room.combo||{}).series||[]).map(function(x){ return x.k; });
   buildCombo();
-  applyRoomPower(room);
   if(typeof ctlRoomSync==='function') ctlRoomSync();
-}
-
-/* ADDED 02/12/2026: the Power page is the cool room's (main meter + solar +
-   cold room). The gas rig has no power feed of its own, so showing it there
-   just displayed cool-room figures under a gas heading. The server sends
-   room.power=false for such rooms; hide the page, its nav buttons and the
-   overview card, and step off the page if it is open. */
-function applyRoomPower(room){
-  var on = (room.power !== false);
-  Array.prototype.forEach.call(document.querySelectorAll('[data-go="power"]'),
-    function(b){ b.style.display = on ? '' : 'none'; });
-  var card=$('ovPower'); if(card) card.style.display = on ? '' : 'none';
-  if(!on && S.page==='power') go('overview',true);
 }
 
 /* ---- sampling positions ----------------------------------------------
@@ -1814,13 +1817,8 @@ var SPANS=[
   {id:'6h', label:'Last 6 hours',   ms:6*3600e3},
   {id:'12h',label:'Last 12 hours',  ms:12*3600e3},
   {id:'24h',label:'Last 24 hours',  ms:24*3600e3},
-  {id:'2d', label:'Last 2 days',    ms:2*24*3600e3},
   {id:'7d', label:'Last 7 days',    ms:7*24*3600e3},
-  {id:'15d',label:'Last 15 days',   ms:15*24*3600e3},
   {id:'30d',label:'Last 30 days',   ms:30*24*3600e3},
-  {id:'60d',label:'Last 2 months',  ms:60*24*3600e3},
-  {id:'180d',label:'Last 6 months', ms:180*24*3600e3},
-  {id:'365d',label:'Last 1 year',   ms:365*24*3600e3},
   {id:'all',label:'All history',    ms:null}
 ];
 var LS='coolroom_v2';
@@ -2514,13 +2512,11 @@ function chartOpts(g){
       legend:{display:false},
       zoom:{
         limits:{x:{minRange:30000}},
-        /* CHANGED 02/12/2026: plain drag now boxes a range to zoom into,
-           which is what people reach for first. Panning moved to shift+drag. */
-        pan:{enabled:true,mode:'x',modifierKey:'shift',onPanComplete:function(c){afterZoom(g.id,c.chart);}},
+        pan:{enabled:true,mode:'x',onPanComplete:function(c){afterZoom(g.id,c.chart);}},
         zoom:{wheel:{enabled:CH.wheel!=='off',speed:0.12,
                      modifierKey:(CH.wheel==='ctrl'?'ctrl':undefined)},
               pinch:{enabled:true},
-              drag:{enabled:true,backgroundColor:hexA(TH.accent,0.15),
+              drag:{enabled:true,modifierKey:'shift',backgroundColor:hexA(TH.accent,0.15),
                     borderColor:TH.accent,borderWidth:1},
               mode:'x', onZoomComplete:function(c){afterZoom(g.id,c.chart);}}
       },
@@ -2827,10 +2823,10 @@ function stampSpans(){
   });
 }
 function zoomHint(){
-  var w = CH.wheel==='off'  ? 'drag to zoom into a range'
-        : CH.wheel==='ctrl' ? 'ctrl + scroll to zoom · drag to zoom into a range'
-        :                     'scroll to zoom · drag to zoom into a range';
-  return w+' · shift+drag to pan · pinch on touch · data reloads to match the view';
+  var w = CH.wheel==='off'  ? 'drag to pan'
+        : CH.wheel==='ctrl' ? 'ctrl + scroll to zoom · drag to pan'
+        :                     'scroll to zoom · drag to pan';
+  return w+' · shift+drag to box-zoom · pinch on touch · data reloads to match the view';
 }
 /* After a zoom or pan settles, fetch the readings for the range now on
    screen: zooming in gives finer data, zooming out brings in more. */
@@ -6055,7 +6051,7 @@ function famRender(){
    /api/power/summary, which turns the logged power readings (Deye solar,
    CORNTROL cold room, cool room energy meter) into kWh per source. Neither
    depends on the room picked in the room dropdown. */
-var PW={period:'today', ovPeriod:'today', from:'', to:'', date:'live', span:'24h', fh:0, th:24, shift:0, hours:'all',
+var PW={period:'today', ovPeriod:'today', from:'', to:'', date:'live', span:'24h', fh:0, th:24, shift:0, hours:'all', inst:'2026-11-16', mincov:'0.9', btopic:'corntrol', bkey:'',
         sum:null, ov:null,
         charts:{}, seq:0, ovSeq:0, lastPage:0, lastOv:0};
 var PW_KEY='coolroom_power_v1';
@@ -6083,13 +6079,14 @@ function pwColor(id){ var s=PW_SRC[id]; return s?s.c[pwDark()?1:0]:TH.accent; }
 function pwLoad(){
   try{
     var o=JSON.parse(localStorage.getItem(PW_KEY)||'{}');
-    ['period','ovPeriod','from','to','date','span','hours'].forEach(function(k){ if(typeof o[k]==='string') PW[k]=o[k]; });
+    ['period','ovPeriod','from','to','date','span','hours','inst','mincov','btopic'].forEach(function(k){ if(typeof o[k]==='string') PW[k]=o[k]; });
     if(typeof o.fh==='number') PW.fh=o.fh; if(typeof o.th==='number') PW.th=o.th;
   }catch(e){}
 }
 function pwSave(){
   try{ localStorage.setItem(PW_KEY,JSON.stringify({period:PW.period,ovPeriod:PW.ovPeriod,from:PW.from,to:PW.to,
-                                                 date:PW.date,span:PW.span,fh:PW.fh,th:PW.th,hours:PW.hours})); }catch(e){}
+                                                 date:PW.date,span:PW.span,fh:PW.fh,th:PW.th,hours:PW.hours,
+                                                 inst:PW.inst,mincov:PW.mincov,btopic:PW.btopic})); }catch(e){}
 }
 function pwDay0(d){ var x=new Date(d); x.setHours(0,0,0,0); return x; }
 function pwRange(p){
@@ -6266,10 +6263,10 @@ function pwLineOpts(title,unit,dec,r){
      pinch, Shift+drag to box-zoom, drag to pan; both charts move together */
   o.plugins.zoom={
     limits:{x:{minRange:60000}},
-    pan:{enabled:true,mode:'x',modifierKey:'shift',onPanComplete:function(c){pwAfterZoom(c.chart);}},
+    pan:{enabled:true,mode:'x',onPanComplete:function(c){pwAfterZoom(c.chart);}},
     zoom:{wheel:{enabled:CH.wheel!=='off',speed:0.12,modifierKey:(CH.wheel==='ctrl'?'ctrl':undefined)},
           pinch:{enabled:true},
-          drag:{enabled:true,backgroundColor:hexA(TH.accent,0.15),borderColor:TH.accent,borderWidth:1},
+          drag:{enabled:true,modifierKey:'shift',backgroundColor:hexA(TH.accent,0.15),borderColor:TH.accent,borderWidth:1},
           mode:'x',onZoomComplete:function(c){pwAfterZoom(c.chart);}}};
   o.plugins.legend={display:true,position:'top',align:'end',
     labels:{boxWidth:11,boxHeight:11,usePointStyle:true,pointStyle:'line',
@@ -6297,20 +6294,8 @@ function pwAfterZoom(chart){
 }
 async function pwDetail(r){
   var seq=++PW.zseq;
-  /* CHANGED 02/12/2026: the numbers follow the zoom. Ask the server for a
-     summary of exactly the range on screen and redraw the tiles, the table
-     and the day bars from it. Before this only the lines zoomed while every
-     figure stayed on the whole period, which reads as a bug. */
-  var zr={from:r.from, to:r.to, label:'the zoomed range'};
-  var sum=null;
-  try{ sum=await pwFetch(zr,PW.hours); }catch(e){ sum=null; }
   var so=await pwRows('solar',r,1500), cn=await pwRows('corntrol',r,1500), cr=await pwRows('coolroom',r,1500);
   if(seq!==PW.zseq || !PW.zoomed) return;
-  if(sum){
-    PW.sum=sum;
-    pwRenderTiles(sum,zr); pwRenderTable(sum,zr); pwDrawDays(sum);
-    var pill=$('pwPill'); if(pill) pill.textContent='Zoomed · '+fmtDT(zr.from,false)+' → '+fmtDT(zr.to,false);
-  }
   pwFill(so,cn,cr);
 }
 function pwResetZoom(){
@@ -6424,6 +6409,7 @@ async function pwShow(force){
   var so=await pwRows('solar',r,1500), cn=await pwRows('corntrol',r,1500), cr=await pwRows('coolroom',r,1500);
   if(seq!==PW.seq) return;
   pwDrawLine(r,so,cn,cr); pwDrawSoc(r,so);
+  pwBaseline(false);
 }
 function pwBuildDate(){
   var sel=$('pwDate'), today=new Date(), h='<option value="live">Live (rolling)</option>';
@@ -6478,7 +6464,7 @@ function wirePower(){
     var a=el('option',null,pad(h)+':00'); a.value=h; $('pwFromH').appendChild(a);
     var b=el('option',null,pad(h)+':00'); b.value=h; $('pwToH').appendChild(b);
   }
-  pwBuildDate(); pwSyncUI();
+  pwBuildDate(); pwSyncUI(); wireBaseline();
   ov.value=PW.ovPeriod; if(ov.value!==PW.ovPeriod){ PW.ovPeriod='today'; ov.value='today'; }
   $('pwDate').onchange=function(){ PW.date=this.value; PW.shift=0; pwSyncUI(); pwSave(); pwShow(true); };
   $('pwSpan').onchange=function(){ PW.span=this.value; PW.shift=0; pwSyncUI(); pwSave(); pwShow(true); };
@@ -6508,9 +6494,80 @@ function wirePower(){
     else if(S.page==='overview'){ ovPwLoad(true); if(typeof famLoad==='function') famLoad(true); }
   },60e3);
 }
+
+/* ---------- baseline: whole days before vs after the product ---------- */
+var PW_BASE=null;
+function pwBaseFmt(v){ return v==null?'—':pwKwh(v); }
+async function pwBaseline(force){
+  var host=$('pwBaseTable'); if(!host) return;
+  var key=PW.inst+'|'+PW.mincov+'|'+fmtDate(new Date());
+  if(!force && PW.bkey===key && PW_BASE){ pwBaseDraw(); return; }
+  PW.bkey=key;
+  if(DEMO){ host.innerHTML=''; setTx('pwBaseNote','The baseline needs the live server.'); return; }
+  setTx('pwBaseNote','Working out daily energy…');
+  try{
+    var x=await fetch(apiBase()+'/api/power/baseline?install='+PW.inst+'&min_cover='+PW.mincov,{cache:'no-store'});
+    PW_BASE=await x.json();
+  }catch(e){ setTx('pwBaseNote','Cannot reach the server ('+e.message+').'); return; }
+  pwBaseDraw();
+}
+function pwBaseDraw(){
+  var d=PW_BASE; if(!d||!d.sources) return;
+  var sel=$('pwBTopic');
+  sel.innerHTML=d.sources.map(function(s){ return '<option value="'+s.id+'">'+esc(s.label)+'</option>'; }).join('');
+  if(!d.sources.some(function(s){return s.id===PW.btopic;})) PW.btopic=(d.sources[0]||{}).id;
+  sel.value=PW.btopic;
+  var h='<tr><th>Topic</th><th>Baseline (kWh/day)</th><th>After (kWh/day)</th><th>Change (kWh/day)</th><th>Change</th></tr>';
+  d.sources.forEach(function(s){
+    var b=s.base, a=s.after, use=s.kind==='use'||s.kind==='grid';
+    var good = (s.change_pct==null || Math.abs(s.change_pct)<1) ? '' : (use ? (s.change_pct<0?'ok':'bad') : (s.change_pct>0?'ok':'bad'));
+    var col = good==='ok'?'var(--ok)':good==='bad'?'var(--err)':'var(--tx3)';
+    h+='<tr><td><span style="display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:8px;background:'+pwColor(s.id)+'"></span>'+esc(s.label)+'</td>'+
+      '<td>'+pwBaseFmt(b.avg)+'<br><small style="color:var(--tx3)">'+(b.n?b.n+' days · '+pwKwh(b.total)+' kWh':'no whole days')+'</small></td>'+
+      '<td>'+pwBaseFmt(a.avg)+'<br><small style="color:var(--tx3)">'+(a.n?a.n+' days · '+pwKwh(a.total)+' kWh':'no whole days yet')+'</small></td>'+
+      '<td style="color:'+col+';font-weight:700">'+(s.change_kwh_day==null?'—':(s.change_kwh_day>0?'+':'')+pwKwh(s.change_kwh_day))+'</td>'+
+      '<td style="color:'+col+';font-weight:700">'+(s.change_pct==null?'—':(s.change_pct>0?'+':'')+fmt(s.change_pct,1)+' %')+'</td></tr>';
+  });
+  $('pwBaseTable').innerHTML=h;
+  var cur=d.sources.filter(function(s){return s.id===PW.btopic;})[0];
+  var bits=['Baseline = every day before '+d.install+' whose readings cover at least '+Math.round(d.min_cover*100)+' % of 24 h; after = the same from '+d.install+' until yesterday. kWh/day is the average energy of those days.'];
+  if(cur && cur.base.n) bits.push(esc(cur.label)+': baseline days '+cur.base.first+' → '+cur.base.last+(cur.after.n?', after days '+cur.after.first+' → '+cur.after.last:'')+'.');
+  bits.push('Green means less energy used (or more solar made). Weather, how full the room is and door use also change the numbers, so compare several days.');
+  $('pwBaseNote').innerHTML=bits.join(' ');
+  pwBaseChart(cur, d.install);
+}
+function pwBaseChart(s, inst){
+  pwKill('base');
+  var cv=$('pwBaseChart'); if(!cv||!s||typeof Chart==='undefined') return;
+  var labels=s.days.map(function(x){ var p=x.day.split('-'); return p[2]+'/'+p[1]; });
+  var c=pwColor(s.id);
+  var sets=[{type:'bar',label:'Whole day',data:s.days.map(function(x){return x.kwh;}),
+             backgroundColor:s.days.map(function(x){ return x.after? c+'dd' : TH.tx3+'55'; }),
+             borderRadius:3,maxBarThickness:18,order:2}];
+  if(s.base.avg!=null) sets.push({type:'line',label:'Baseline '+pwKwh(s.base.avg)+' kWh/day',data:s.days.map(function(){return s.base.avg;}),
+             borderColor:TH.tx2,borderDash:[6,4],borderWidth:1.5,pointRadius:0,order:1});
+  if(s.after.avg!=null) sets.push({type:'line',label:'After '+pwKwh(s.after.avg)+' kWh/day',
+             data:s.days.map(function(x){return x.after?s.after.avg:null;}),
+             borderColor:c,borderWidth:2,pointRadius:0,spanGaps:false,order:0});
+  PW.charts.base=new Chart(cv,{data:{labels:labels,datasets:sets},options:{
+    responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},
+    plugins:{legend:{display:true,position:'top',align:'end',labels:{boxWidth:11,boxHeight:11,color:TH.tx2,font:{size:10.5*CH.fsk,weight:'600'}}},
+             tooltip:{callbacks:{label:function(x){return x.dataset.label.split(' ')[0]+': '+pwKwh(x.parsed.y)+' kWh';}}}},
+    scales:{x:{grid:{display:false},ticks:{color:TH.tick,font:axisFont(),maxRotation:0,autoSkip:true}},
+            y:{beginAtZero:true,grid:{color:gridClr('y')},ticks:{color:TH.tick,font:axisFont()},
+               title:{display:true,text:'kWh per day',color:TH.tick,font:titleFont()}}}}});
+}
+function wireBaseline(){
+  if(!$('pwInst')) return;
+  $('pwInst').value=PW.inst; $('pwInst').max=fmtDate(new Date());
+  $('pwMinCov').value=PW.mincov;
+  $('pwInst').onchange=function(){ if(this.value){ PW.inst=this.value; pwSave(); pwBaseline(true); } };
+  $('pwMinCov').onchange=function(){ PW.mincov=this.value; pwSave(); pwBaseline(true); };
+  $('pwBTopic').onchange=function(){ PW.btopic=this.value; pwSave(); pwBaseDraw(); };
+}
+
 function pwPage(page){
   if(!S.started) return;
-  if(ROOM && ROOM.power===false) return;     /* ADDED: no power feed here */
   if(page==='power') pwShow(true);
   if(page==='overview') ovPwLoad(false);
 }
