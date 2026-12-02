@@ -2115,32 +2115,38 @@ function wireColourButtons(){
 }
 
 /* ================= sign-in ================= */
-var CRED='db052ea83d55e2f6c8466f667ee7f7f4ab29cda73ff09e9583d02772fae4bd9f';
-var ANAME='ILSlab', AKEY='coolroom_auth_v1', AUTH=null, FAIL={n:0,until:0};
-function credHash(u,p){ return sha256('coolroom-v1|'+String(u).trim().toLowerCase()+'|'+p); }
-function readAuth(){
-  var raw=null;
-  try{ raw=sessionStorage.getItem(AKEY)||localStorage.getItem(AKEY); }catch(e){}
-  if(!raw) return null;
+/* checked on the server: the data under /api/ is only sent to a browser
+   holding the session cookie the server sets after a good sign-in */
+var AUTH=null;
+function authUrl(p){ return (DEMO?'':apiBase())+p; }
+async function readAuth(){
+  if(DEMO) return {u:'demo',exp:Date.now()+12*3600e3,rem:false};
   try{
-    var a=JSON.parse(raw);
-    if(!a||!a.u||!a.exp||a.exp<Date.now()) return null;
-    if(a.sig!==sha256(CRED+'|'+a.u+'|'+a.exp)) return null;
-    return a;
+    var x=await _fetch(authUrl('/api/auth/me'),{cache:'no-store',credentials:'same-origin'});
+    if(!x.ok) return null;
+    var d=await x.json();
+    return d.ok?{u:d.user,exp:d.exp,rem:d.rem}:null;
   }catch(e){ return null; }
 }
-function writeAuth(remember){
-  var exp=Date.now()+(remember?30*86400e3:12*3600e3);
-  var a={u:ANAME,exp:exp,rem:!!remember,sig:sha256(CRED+'|'+ANAME+'|'+exp)};
-  try{ (remember?localStorage:sessionStorage).setItem(AKEY,JSON.stringify(a)); }catch(e){}
-  return a;
-}
-function logout(){
-  try{ localStorage.removeItem(AKEY); sessionStorage.removeItem(AKEY); }catch(e){}
+async function logout(){
+  try{ await _fetch(authUrl('/api/auth/logout'),{method:'POST',credentials:'same-origin',
+       headers:{'Content-Type':'application/json','X-Requested-With':'coolroom'},body:'{}'}); }catch(e){}
+  try{ localStorage.removeItem('coolroom_auth_v1'); sessionStorage.removeItem('coolroom_auth_v1'); }catch(e){}
   clearInterval(S.timer);
   try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){}
   location.reload();
 }
+/* any /api/ answer "sign in first" (session ended or password changed) -> back to the sign-in page */
+var _fetch=window.fetch.bind(window), AUTH_GONE=false;
+window.fetch=function(u,o){
+  return _fetch(u,o).then(function(r){
+    if(r.status===401 && AUTH && !AUTH_GONE && String(u).indexOf('/api/')>=0 && String(u).indexOf('/api/auth/')<0
+       && String(u).indexOf('/api/control/')<0){
+      AUTH_GONE=true; location.reload();
+    }
+    return r;
+  });
+};
 function fillAccount(){
   $('railAv').textContent=AUTH.u.slice(0,2).toUpperCase();
   $('accName').textContent=AUTH.u;
@@ -2152,22 +2158,26 @@ function wireLogin(){
     var show=$('lp').type==='password';
     $('lp').type=show?'text':'password'; this.textContent=show?'Hide':'Show';
   };
-  $('loginForm').addEventListener('submit',function(e){
+  $('loginForm').addEventListener('submit',async function(e){
     e.preventDefault();
-    var now=Date.now(), card=document.querySelector('.lcard');
-    if(now<FAIL.until){ $('lerr').textContent='Too many attempts. Try again in '+Math.ceil((FAIL.until-now)/1000)+' s.'; return; }
+    var card=document.querySelector('.lcard');
     var u=$('lu').value, p=$('lp').value;
     if(!u.trim()||!p){ $('lerr').textContent='Enter both a username and a password.'; return; }
-    if(credHash(u,p)===CRED){
-      FAIL.n=0; $('lerr').textContent=''; $('lp').value='';
-      AUTH=writeAuth($('lrem').checked); startApp();
-    }else{
-      FAIL.n++;
-      if(FAIL.n>=5){ FAIL.until=Date.now()+30000; FAIL.n=0; $('lerr').textContent='Too many attempts. Try again in 30 s.'; }
-      else $('lerr').textContent="That username and password don't match.";
-      card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
-      $('lp').select();
-    }
+    $('lgo').disabled=true; $('lerr').textContent='';
+    var ok=false, msg='';
+    try{
+      var x=await _fetch(authUrl('/api/auth/login'),{method:'POST',credentials:'same-origin',cache:'no-store',
+        headers:{'Content-Type':'application/json','X-Requested-With':'coolroom'},
+        body:JSON.stringify({user:u,password:p,remember:$('lrem').checked})});
+      var d={}; try{ d=await x.json(); }catch(_){}
+      ok=x.ok&&d.ok; msg=d.message||('HTTP '+x.status);
+      if(ok) AUTH={u:d.user,exp:d.exp,rem:d.rem};
+    }catch(err){ msg='Cannot reach the server ('+err.message+').'; }
+    $('lgo').disabled=false;
+    if(ok){ $('lp').value=''; startApp(); return; }
+    $('lerr').textContent=msg;
+    card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
+    $('lp').select();
   });
   $('railOut').onclick=logout;
   $('accLogout').onclick=logout;
@@ -6725,7 +6735,7 @@ async function startApp(){
   go(location.hash.slice(1)||'overview');
   if(DEMO){ var db=$('demoBar'); if(db) db.style.display='block'; }
   log(DEMO?'Demo mode — showing sample data':'Signed in as '+AUTH.u,'s');
-  setInterval(function(){ if(!readAuth()) logout(); },60000);
+  setInterval(async function(){ if(DEMO) return; var a=await readAuth(); if(!a) location.reload(); },5*60000);
   try{
     await loadRooms();
   }catch(e){
@@ -6749,9 +6759,11 @@ async function startApp(){
   setTimeout(drawChPrev,220);
 }
 
-AUTH=readAuth();
-if(AUTH) startApp();
-else { setTimeout(function(){ $('lu').focus(); },50); }
+readAuth().then(function(a){
+  AUTH=a;
+  if(AUTH) startApp();
+  else { setTimeout(function(){ $('lu').focus(); },50); }
+});
 })();
 
 </script>
