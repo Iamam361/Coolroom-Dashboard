@@ -1147,7 +1147,7 @@ GUARD = Guard()
 
 # ---------------------------------------------------------------- web sign-in
 WEB_LOGIN_FILE = os.path.join(HERE, "web_login.json")      # who may open the dashboard
-WEB_SESS_FILE  = os.path.join(HERE, "web_sessions.json")   # open sessions (hashed ids)
+WEB_SESS_FILE  = os.path.join(FEED_DIR, "web_sessions.json")  # open sessions (hashed ids); data/ is writable for the service
 WEB_COOKIE     = "crs"
 WEB_TTL_SHORT  = 12 * 3600          # "keep me signed in" off
 WEB_TTL_LONG   = 30 * 86400         # "keep me signed in" on
