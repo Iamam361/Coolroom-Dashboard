@@ -218,10 +218,9 @@ ROOMS = [
             ch("o2",      "O2(%Vol)",            "Oxygen",               "%Vol",  2),
             ch("co2",     "CO2(ppm)",            "Carbon dioxide",       "ppm",   2),
             ch("etoh",    "EtOH(ppm)",           "Ethanol",              "ppm",   2),
-            # VOC: the SGX_EVAL_EC board (PS4-VOC-1000 cell) took over from the
-            # TB200B on 2 Dec 2026, so the old column is kept for history only
+            # VOC comes from the SGX_EVAL_EC board (PS4-VOC-1000 cell), which took
+            # over from the TB200B on 2 Dec 2026; the old VOC(ppm) column is not shown
             ch("voc_sgx",  "VOC_SGX(ppm)",       "VOC",                  "ppm",   2),
-            ch("voc",      "VOC(ppm)",           "VOC (TB200B, old)",    "ppm",   2, diag=True),
             ch("voc_i",    "VOC_SGX_I(uA)",      "VOC sensor current",   "µA", 2, diag=True),
             ch("voc_t",    "VOC_SGX_Temp(C)",    "VOC sensor temp",      "°C", 2, diag=True),
             ch("temp",    "Temp_SHT31(C)",       "Temperature",          "°C", 2),
@@ -252,9 +251,6 @@ ROOMS = [
              "icon": "i-gas",  "cls": "gas5", "series": [{"k": "etoh","label": "Ethanol"}]},
             {"id": "VOC",  "title": "VOC",             "short": "VOC",   "unit": "ppm",  "dec": 2,
              "icon": "i-gas",  "cls": "gas6", "series": [{"k": "voc_sgx", "label": "SGX"}]},
-            {"id": "VOCOLD", "title": "VOC (TB200B, until 2 Dec 2026)", "short": "VOC old",
-             "unit": "ppm", "dec": 2, "icon": "i-gas", "cls": "gas6", "diag": True,
-             "series": [{"k": "voc", "label": "TB200B"}]},
             {"id": "VOCI", "title": "VOC sensor current", "short": "VOC current", "unit": "µA",
              "dec": 2, "icon": "i-gas", "cls": "gas6", "diag": True,
              "series": [{"k": "voc_i", "label": "SGX"}]},
