@@ -2936,14 +2936,15 @@ async function loadRooms(){
 function buildRoomChips(){
   var wrap=$('roomSelWrap'), sel=$('roomSel'), ttl=$('ovTitle');
   if(!sel) return;
-  if(ROOMS.length<2){
+  var list=ROOMS.filter(function(r){ return !r.hidden || r.id===ROOM.id; });
+  if(list.length<2){
     if(wrap) wrap.style.display='none';
     if(ttl) ttl.className='';          /* show the name as plain heading text */
     return;
   }
   if(wrap) wrap.style.display='';
   if(ttl) ttl.className='sronly';      /* the dropdown already shows the name */
-  sel.innerHTML=ROOMS.map(function(r){
+  sel.innerHTML=list.map(function(r){
     return '<option value="'+r.id+'"'+(r.id===ROOM.id?' selected':'')+'>'+r.short+'</option>';
   }).join('');
   sel.onchange=function(){ switchRoom(this.value); };
