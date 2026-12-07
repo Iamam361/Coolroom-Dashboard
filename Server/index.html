@@ -952,6 +952,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
           </div>
         </div>
         <div class="toolbar reptools">
+          <div><label for="repSrc">Data</label><select id="repSrc"></select></div>
           <div><label for="repDay">Day</label><select id="repDay"></select></div>
           <div style="display:flex;gap:9px;flex-wrap:wrap;align-items:flex-end">
             <button class="btn sm" id="repReload" type="button">Reload</button>
@@ -5028,6 +5029,14 @@ async function repLoad(force){
   }finally{ REP.busy=false; }
   repRender();
 }
+/* cool room or gas sensor: the same switch as the room dropdown on Overview */
+function repBuildSrc(){
+  var sel=$('repSrc'); if(!sel||!ROOM) return;
+  sel.innerHTML=ROOMS.filter(function(r){ return !r.hidden || r.id===ROOM.id; }).map(function(r){
+    return '<option value="'+r.id+'"'+(r.id===ROOM.id?' selected':'')+'>'+r.short+'</option>';
+  }).join('');
+  sel.onchange=function(){ switchRoom(this.value); };
+}
 function repBuildDays(){
   var sel=$('repDay'); if(!sel) return;
   var keep=sel.value||REP.day, today=fmtDate(new Date());
@@ -5152,7 +5161,7 @@ function wireReport(){
   var r=$('repReload'); if(r) r.onclick=function(){ repLoad(true); };
 }
 /* called when the page is opened, and when the room changes underneath it */
-function repShow(){ repBuildDays(); repLoad(false); }
+function repShow(){ repBuildSrc(); repBuildDays(); repLoad(false); }
 function repReset(){ REP.sig=''; REP.rows=[]; REP.day=null; var s=$('repDay'); if(s) s.innerHTML=''; var b=$('repBody'); if(b) b.innerHTML=''; }
 /* ================================================================
    Control — the cool room ESP32 (pump, valve, fan) from the dashboard.
