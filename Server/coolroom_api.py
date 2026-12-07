@@ -29,6 +29,7 @@ Endpoints
   POST /api/control/cmd      {"token", "cmd", "value"}    -> sends one command
   GET  /api/control/auto?room=<id>                        -> the ESP32's Auto settings
   POST /api/control/auto     {"token", "cfg"}             -> checks them, sends them to the ESP32
+  POST /api/control/timings  {"room", "token", "cfg"}     -> gas node step timings (retained MQTT)
 
 `room` defaults to the first room, so older clients keep working.
 
@@ -39,6 +40,8 @@ Config via environment variables:
   COOLROOM_TZ    hours ahead of UTC in the CSV timestamps (default 7 = Bangkok)
   COOLROOM_MQTT_HOST / COOLROOM_MQTT_PORT   broker (default broker.mqtt.cool:1883)
   COOLROOM_MQTT_BASE                        topic base (default Sensor_THV_Cool_Room_V2)
+  GAS_MQTT_TOPIC                            gas node data topic (default Gas_Sensor_Main_Mitr_Phol_2);
+                                            timings go out on <topic>_set, the node answers on <topic>_cfg
 """
 
 import csv, json, os, re, sys, threading, socket, time, secrets, hashlib, hmac, getpass, struct
@@ -207,6 +210,8 @@ ROOMS = [
         "name": "Mitr Phol gas sensor",
         "short": "Gas sensor",
         "dir": GAS_DIR,
+        # step timings over MQTT; see GasDevice in the CONTROL section below
+        "control": {"kind": "gas", "base": os.environ.get("GAS_MQTT_TOPIC", "Gas_Sensor_Main_Mitr_Phol_2")},
         # Gas_Sensor-2026-11-10.csv, "... (20.30).csv", "..._15.csv" — all of them
         "re": re.compile(r"^Gas_Sensor-(\d{4}-\d{2}-\d{2}).*\.csv$"),
         "channels": [
@@ -658,6 +663,7 @@ def room_public(room):
         "family": room.get("family"),
         "channels": [{k: v for k, v in c.items() if k not in ("col", "esp")} for c in room["channels"]],
         "control": bool(room.get("control")),
+        "control_kind": (room.get("control") or {}).get("kind", "coolroom") if room.get("control") else None,
         "hidden": bool(room.get("hidden")),
         "groups": room["groups"],
         "combo": room.get("combo"),
@@ -740,10 +746,10 @@ class Mqtt:
                 raise OSError("not connected")
             self.sock.sendall(data)
 
-    def publish(self, topic, payload):
+    def publish(self, topic, payload, retain=False):
         body = _str(topic) + payload.encode("utf-8")
         try:
-            self._write(b"\x30" + _rl(len(body)) + body)
+            self._write((b"\x31" if retain else b"\x30") + _rl(len(body)) + body)
             return True
         except OSError as e:
             self.error = str(e)
@@ -1065,7 +1071,199 @@ class Device:
         return 200, "sent"
 
 
-DEVICES = {}           # room id -> Device
+# ---- gas node: step timings -------------------------------------------------
+# The Arduino Mega reads <topic>_set at the start of each round (the message is
+# retained, so a node that is offline gets it when it reconnects), saves the
+# values to EEPROM, and answers on <topic>_cfg with what it now holds.
+# Besides the default set there are up to GAS_WINDOWS time windows, each with
+# its own timings: wN=<from min>/<to min>/v1/v2/v3/p1/p2/p3/off/gap or wN=off.
+# The node picks the set by its clock at the start of each round (act=0 is the
+# default set, act=N window N).
+GAS_KEYS = ("v1", "v2", "v3", "p1", "p2", "p3", "off", "gap")
+GAS_LIMITS = {"v1": (5, 600), "v2": (5, 600), "v3": (5, 600),
+              "p1": (0, 600), "p2": (0, 600), "p3": (0, 600),
+              "off": (0, 600), "gap": (0, 3600)}           # the same limits as the sketch
+GAS_CACHE = os.path.join(HERE, "gas_timings.json")        # last timings the node reported
+GAS_ONLINE_GRACE = 900          # s without a reading before the gas node counts as offline
+GAS_WINDOWS = 3
+
+
+def _gas_set(c, where):
+    out = {}
+    for k in GAS_KEYS:
+        try:
+            x = float(c.get(k))
+        except (TypeError, ValueError):
+            raise ValueError(where + k + " is missing or not a number")
+        if x != x or x in (float("inf"), float("-inf")):
+            raise ValueError(where + k + " is not valid")
+        lo, hi = GAS_LIMITS[k]
+        if not lo <= x <= hi:
+            raise ValueError(f"{where}{k} must be between {lo} and {hi} s")
+        out[k] = int(round(x))
+    return out
+
+
+def clean_gas(c):
+    """Every timing present, a whole number of seconds, inside its limits;
+    windows switched off or with a start, an end and their own timings."""
+    if not isinstance(c, dict):
+        return None, "timings are missing"
+    try:
+        out = _gas_set(c, "")
+        ws = c.get("w") or []
+        if not isinstance(ws, list) or len(ws) > GAS_WINDOWS:
+            raise ValueError(f"at most {GAS_WINDOWS} time windows")
+        clean_w = []
+        for i in range(GAS_WINDOWS):
+            w = ws[i] if i < len(ws) and isinstance(ws[i], dict) else {}
+            if not w.get("en"):
+                clean_w.append({"en": False})
+                continue
+            name = f"window {i + 1}: "
+            try:
+                fr, to = int(w.get("from")), int(w.get("to"))
+            except (TypeError, ValueError):
+                raise ValueError(name + "start and end times are needed")
+            if not (0 <= fr <= 1440 and 0 <= to <= 1440) or fr == to:
+                raise ValueError(name + "start and end must be different times of day")
+            clean_w.append(dict({"en": True, "from": fr, "to": to}, **_gas_set(w, name)))
+        out["w"] = clean_w
+        return out, None
+    except ValueError as e:
+        return None, str(e)
+
+
+def gas_payload(c):
+    """the cleaned settings -> 'v1=30,...,gap=60,w1=360/720/...,w2=off,w3=off'"""
+    parts = [f"{k}={c[k]}" for k in GAS_KEYS]
+    for i, w in enumerate(c.get("w") or []):
+        if w.get("en"):
+            parts.append(f"w{i + 1}=" + "/".join(str(x) for x in [w["from"], w["to"]] + [w[k] for k in GAS_KEYS]))
+        else:
+            parts.append(f"w{i + 1}=off")
+    return ",".join(parts)
+
+
+def gas_kv(payload):
+    """'v1=30,...,w1=360/720/...,act=1' -> dict, or None if a default timing is missing.
+    A node that sends no wN keys has no windows."""
+    d = parse_kv(payload)
+    try:
+        out = {k: int(d[k]) for k in GAS_KEYS}
+    except (KeyError, TypeError, ValueError):
+        return None
+    ws = []
+    for i in range(GAS_WINDOWS):
+        v = str(d.get(f"w{i + 1}") or "off")
+        nums = v.split("/")
+        if len(nums) == 2 + len(GAS_KEYS):
+            try:
+                n = [int(float(x)) for x in nums]
+                ws.append(dict({"en": True, "from": n[0], "to": n[1]}, **dict(zip(GAS_KEYS, n[2:]))))
+                continue
+            except ValueError:
+                pass
+        ws.append({"en": False})
+    out["w"] = ws
+    if isinstance(d.get("act"), float):
+        out["act"] = int(d["act"])
+    return out
+
+
+class GasDevice:
+    """The gas node's step timings, and when it last sent a reading."""
+
+    def __init__(self, room):
+        self.room = room
+        base = room["control"]["base"]
+        self.t_data, self.t_set, self.t_cfg = base, base + "_set", base + "_cfg"
+        self.lock = threading.Lock()
+        self.cfg, self.cfg_at, self.cfg_from = None, None, None
+        self.req, self.req_at, self.sent_at = None, None, None
+        self.data_at, self.valve, self.round = None, None, None
+        try:
+            with open(GAS_CACHE, encoding="utf-8") as fh:
+                c = json.load(fh)
+            if isinstance(c.get("cfg"), dict):
+                self.cfg, self.cfg_at, self.cfg_from = c["cfg"], c.get("at"), "saved copy"
+        except (OSError, ValueError):
+            pass
+        self.mqtt = Mqtt(MQTT_HOST, MQTT_PORT, [self.t_data, self.t_cfg, self.t_set], self.on_message)
+
+    def on_message(self, topic, payload):
+        now = time.time()
+        with self.lock:
+            if topic == self.t_cfg:
+                c = gas_kv(payload)
+                if c:
+                    self.cfg, self.cfg_at, self.cfg_from = c, now, "node"
+                    try:
+                        with open(GAS_CACHE, "w", encoding="utf-8") as fh:
+                            json.dump({"cfg": c, "at": now}, fh)
+                    except OSError:
+                        pass
+            elif topic == self.t_set:
+                # our own message, or the retained one the broker hands over on connect
+                c = gas_kv(payload)
+                if c:
+                    self.req = c
+                    self.req_at = self.req_at or now
+            elif topic == self.t_data:
+                self.data_at = now
+                m = re.search(r"valve=(\d+)", payload)
+                self.valve = int(m.group(1)) if m else self.valve
+                m = re.search(r"round=(\d+)", payload)
+                self.round = int(m.group(1)) if m else self.round
+
+    def online(self):
+        # judged by readings only: a retained _cfg arrives on every reconnect, even from a dead node
+        return bool(self.data_at) and time.time() - self.data_at < GAS_ONLINE_GRACE
+
+    def snapshot(self):
+        now = time.time()
+        age = lambda t: round(now - t, 1) if t else None
+        with self.lock:
+            return {
+                "kind": "gas",
+                "broker": {"connected": self.mqtt.connected, "host": MQTT_HOST,
+                           "error": "" if self.mqtt.connected else self.mqtt.error},
+                "online": self.online(),
+                "data_age_s": age(self.data_at),
+                "last_valve": self.valve, "last_round": self.round,
+                "cfg": self.cfg, "cfg_from": self.cfg_from, "cfg_age_s": age(self.cfg_at),
+                "requested": self.req, "sent_age_s": age(self.sent_at),
+                "topics": {"set": self.t_set, "cfg": self.t_cfg, "data": self.t_data},
+                "limits": {k: list(v) for k, v in GAS_LIMITS.items()},
+                "windows": GAS_WINDOWS,
+            }
+
+    def send_timings(self, cfg):
+        clean, err = clean_gas(cfg)
+        if err:
+            return 400, err
+        if not self.mqtt.connected:
+            return 503, "the dashboard is not connected to the MQTT broker"
+        # retained, so a node that is offline now still gets it when it reconnects
+        payload = gas_payload(clean)
+        if not self.mqtt.publish(self.t_set, payload, retain=True):
+            return 503, "could not send to the broker"
+        with self.lock:
+            self.req, self.req_at, self.sent_at = clean, time.time(), time.time()
+        return 200, "sent"
+
+    # the cool room's endpoints do not apply to the gas node
+    def send(self, cmd, value):
+        return 400, "this room has no manual commands"
+
+    def send_auto(self, cfg):
+        return 400, "this room has no Auto settings"
+
+    def auto_snapshot(self):
+        return {"cfg": None, "available": False}
+
+
+DEVICES = {}           # room id -> Device or GasDevice
 
 
 class Guard:
@@ -1890,6 +2088,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": code == 200, "message": msg} if code == 200
                                   else {"ok": False, "error": msg}, code)
 
+            if path == "/api/control/timings":
+                room = BY_ID.get(str(body.get("room") or ""))
+                dev = DEVICES.get(room["id"]) if room else None
+                if not isinstance(dev, GasDevice):
+                    return self._json({"ok": False, "error": "this room has no step timings"}, 404)
+                if not GUARD.valid(str(body.get("token") or "")):
+                    return self._json({"ok": False, "error": "locked \u2014 enter the control password",
+                                       "locked": True}, 401)
+                code, msg = dev.send_timings(body.get("cfg"))
+                control_log(self._ip(), room["id"], "timings",
+                            json.dumps(body.get("cfg"), separators=(",", ":"))[:200], msg)
+                return self._json({"ok": code == 200, "message": msg} if code == 200
+                                  else {"ok": False, "error": msg}, code)
+
             if path == "/api/control/cmd":
                 room = BY_ID.get(str(body.get("room") or ""))
                 dev = DEVICES.get(room["id"]) if room else None
@@ -1965,7 +2177,7 @@ def main():
             print(f"  {r['id']:9s} {r['dir']}  MISSING - room hidden", flush=True)
     for r in ROOMS:
         if r.get("control") and os.path.isdir(r["dir"]):
-            DEVICES[r["id"]] = Device(r)
+            DEVICES[r["id"]] = (GasDevice if r["control"].get("kind") == "gas" else Device)(r)
             DEVICES[r["id"]].mqtt.start()
             print(f"  {r['id']:9s} control via {MQTT_HOST}:{MQTT_PORT} {r['control']['base']}"
                   f"  password {'set' if Guard.stored() else 'NOT SET - controls off'}", flush=True)

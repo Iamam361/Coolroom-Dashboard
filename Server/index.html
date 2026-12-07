@@ -794,9 +794,10 @@ body.locked .shell,body.locked .mnav{display:none!important}
         <div class="toprow">
           <div>
             <div class="h1"><span>Control</span><span id="ctlTitle">—</span></div>
-            <p class="sub">Pump, water valve and fan of the cool room. Commands go from this server to the ESP32 over MQTT and need the control password.</p>
+            <p class="sub" id="ctlSub">Pump, water valve and fan of the cool room. Commands go from this server to the ESP32 over MQTT and need the control password.</p>
           </div>
-          <div class="right"><span class="pill" id="ctlPill">—</span></div>
+          <div class="right"><span class="roomsel" id="ctlRoomWrap" style="display:none"><select id="ctlRoomSel" aria-label="Room to control"></select></span>
+            <span class="pill" id="ctlPill">—</span></div>
         </div>
         <div id="ctlBody"></div>
       </section>
@@ -5168,7 +5169,7 @@ function repReset(){ REP.sig=''; REP.rows=[]; REP.day=null; var s=$('repDay'); i
    The server holds the MQTT connection and checks the control password;
    this page only shows the state and asks the server to send commands.
    ================================================================ */
-var CTL={on:false, timer:null, snap:null, at:0, err:'', pend:null, fast:0, busy:false};
+var CTL={on:false, timer:null, snap:null, at:0, err:'', pend:null, fast:0, busy:false, room:null};
 var CTL_KEY='coolroom.ctl';
 
 function ctlRoomSync(){
@@ -5176,6 +5177,27 @@ function ctlRoomSync(){
   Array.prototype.forEach.call(document.querySelectorAll('[data-go="control"]'),function(b){
     b.style.display=has?'':'none';
   });
+  /* the Control page has its own room dropdown: only rooms with controls */
+  var list=(ROOMS||[]).filter(function(r){ return r.control; });
+  var w=$('ctlRoomWrap'), sel=$('ctlRoomSel');
+  if(sel){
+    sel.innerHTML=list.map(function(r){
+      return '<option value="'+r.id+'"'+(ROOM&&r.id===ROOM.id?' selected':'')+'>'+r.short+'</option>';
+    }).join('');
+    sel.onchange=function(){ switchRoom(this.value); };
+  }
+  if(w) w.style.display=list.length>1?'':'none';
+  setTx('ctlSub', ROOM && ROOM.control_kind==='gas'
+    ? 'Step timings of the gas sensor node. Changes go from this server to the Arduino over MQTT, are used from its next round, and need the control password.'
+    : 'Pump, water valve and fan of the cool room. Commands go from this server to the ESP32 over MQTT and need the control password.');
+  /* a different room: start the page again */
+  var kind=ROOM?ROOM.id:'';
+  if(CTL.room!==kind){
+    CTL.room=kind; CTL.snap=null; CTL.pend=null; CTL.err='';
+    var host=$('ctlBody'); if(host) host.innerHTML='';
+    if(typeof GAS!=='undefined'){ GAS.draft=null; GAS.dirty=false; GAS.sending=false; GAS.info=''; GAS.base=''; }
+    if(CTL.on) ctlPoll();
+  }
   if(!has && S && S.page==='control') go('overview');
 }
 function ctlTok(){
@@ -5216,9 +5238,12 @@ async function ctlPoll(){
   if(!CTL.on) return;
   if(!ROOM || !ROOM.control || DEMO){ ctlRender(); return; }
   try{
-    CTL.snap=await getJSON('/api/control/state');
+    var want=ROOM.id;
+    var snap=await getJSON('/api/control/state');
+    if(!ROOM || ROOM.id!==want) return;          /* the room changed while this was loading */
+    CTL.snap=snap;
     CTL.at=Date.now(); CTL.err='';
-    try{ autoTake(await getJSON('/api/control/auto')); }catch(e){}
+    if(ROOM.control_kind!=='gas'){ try{ autoTake(await getJSON('/api/control/auto')); }catch(e){} }
   }catch(e){ CTL.err=e.message; }
   ctlCheckPending();
   ctlRender();
@@ -5338,6 +5363,7 @@ function ctlRender(){
   var pill=$('ctlPill');
   if(!ROOM || !ROOM.control){ if(pill) pill.textContent='—'; return ctlNotice(host,'This room has no controls.'); }
   if(DEMO){ return ctlNotice(host,'Controls work only when the page is opened from the server.'); }
+  if(ROOM.control_kind==='gas') return gasPage();
   var s=CTL.snap, tok=ctlTok();
   if(!s){
     if(pill) pill.textContent=CTL.err?'Server not reachable':'Loading…';
@@ -5363,23 +5389,7 @@ function ctlRender(){
     ', last sensor reading '+ctlAge(s.data_age_s)+'. Broker: '+(s.broker.host||'')+(brokerOk?' (connected)':' (not connected)')+'.</div>');
 
   /* password */
-  var lh;
-  if(!s.password_set){
-    lh='<div class="note">Controls are switched off until a password is set on the server. In the server terminal run:'+
-       '<pre class="ctlpre">cd /home/ubuntu/coolroom_web\npython3 coolroom_api.py --set-control-password\nsudo systemctl restart coolroom</pre></div>';
-  }else if(tok){
-    lh='<div class="ctlrow"><span class="ctlok">✓ Unlocked</span><span class="note" style="flex:1">Locks by itself 30 minutes after your last command.</span>'+
-       '<button class="btn sm" type="button" id="ctlLockBtn">Lock now</button></div>';
-  }else{
-    lh='<form class="ctlrow" id="ctlForm" autocomplete="off"><input type="password" id="ctlPw" placeholder="Control password" '+
-       'autocomplete="current-password" style="max-width:240px">'+
-       '<button class="btn sm pri" type="submit" id="ctlUnlockBtn">Unlock</button></form>'+
-       '<div class="note" style="margin-top:8px">Viewing needs no password. Every command does. After 5 wrong tries this address is locked out for 15 minutes.</div>';
-  }
-  ctlBox('ctlL',lh,function(e){
-    var f=$('ctlForm'); if(f) f.onsubmit=function(ev){ ev.preventDefault(); ctlUnlock(); };
-    var lb=$('ctlLockBtn'); if(lb) lb.onclick=ctlLock;
-  });
+  ctlBox('ctlL',ctlPwHtml(s,tok),ctlPwWire);
 
   /* controls: why they are off, in the order that matters */
   var why='';
@@ -5430,6 +5440,26 @@ function ctlRender(){
       return '<div><span>'+d.n+'</span><b>'+(d.state?stateWord(d.k,v):fmt(v,d.dec)+(d.unit?' <u>'+d.unit+'</u>':''))+'</b></div>';
     }).join('')+'</div><div class="note" style="margin-top:10px">Received '+ctlAge(s.data_age_s)+
     '. These come straight from the ESP32; the charts use what Node-RED saves.</div>');
+}
+function ctlPwHtml(s,tok){
+  var lh;
+  if(!s.password_set){
+    lh='<div class="note">Controls are switched off until a password is set on the server. In the server terminal run:'+
+       '<pre class="ctlpre">cd /home/ubuntu/coolroom_web\npython3 coolroom_api.py --set-control-password\nsudo systemctl restart coolroom</pre></div>';
+  }else if(tok){
+    lh='<div class="ctlrow"><span class="ctlok">✓ Unlocked</span><span class="note" style="flex:1">Locks by itself 30 minutes after your last command.</span>'+
+       '<button class="btn sm" type="button" id="ctlLockBtn">Lock now</button></div>';
+  }else{
+    lh='<form class="ctlrow" id="ctlForm" autocomplete="off"><input type="password" id="ctlPw" placeholder="Control password" '+
+       'autocomplete="current-password" style="max-width:240px">'+
+       '<button class="btn sm pri" type="submit" id="ctlUnlockBtn">Unlock</button></form>'+
+       '<div class="note" style="margin-top:8px">Viewing needs no password. Every command does. After 5 wrong tries this address is locked out for 15 minutes.</div>';
+  }
+  return lh;
+}
+function ctlPwWire(e){
+  var f=$('ctlForm'); if(f) f.onsubmit=function(ev){ ev.preventDefault(); ctlUnlock(); };
+  var lb=$('ctlLockBtn'); if(lb) lb.onclick=ctlLock;
 }
 function ctlTile(k,v,cls,sub){
   return '<div class="ctltile '+(cls||'')+'"><span>'+k+'</span><b>'+v+'</b>'+(sub?'<small>'+sub+'</small>':'')+'</div>';
@@ -5652,6 +5682,345 @@ async function autoSave(){
     }
   }catch(e){ AUTO.sending=false; autoSay('Not sent — could not reach the server: '+e.message,'err'); }
   autoButtons();
+}
+/* ================================================================
+   Gas node step timings — the Arduino Mega in the field, over 4G.
+   A save goes out retained on <topic>_set; the node picks it up at the
+   start of its next round, saves it to EEPROM and answers on <topic>_cfg
+   with what it now runs. The power estimate updates as the boxes change.
+   ================================================================ */
+var GAS={draft:null, dirty:false, sending:false, sentAt:0, info:'', cls:'', base:''};
+var GAS_KEYS=['v1','v2','v3','p1','p2','p3','off','gap'];
+/* the live timings on 06/12/2026, used until the node reports its own */
+var GAS_FALLBACK={v1:30,v2:30,v3:45,p1:30,p2:30,p3:30,off:10,gap:60,w:[{en:false},{en:false},{en:false}]};
+var GAS_NW=3;                    /* time windows the node holds */
+var GAS_LIM={v1:[5,600],v2:[5,600],v3:[5,600],p1:[0,600],p2:[0,600],p3:[0,600],off:[0,600],gap:[0,3600]};
+/* power: 1.3 A at 12 V while a valve and the fan run (measured); the fan
+   alone in the purge is counted at the same current, so this is an upper
+   figure. About 3 s per valve go on the sensor check before it opens. */
+var GAS_PW_KEY='gas.power';
+var GAS_PW={on_a:1.3, idle_a:0, volt:12, batt_ah:50, panel_w:155};
+try{ var _gp=JSON.parse(localStorage.getItem(GAS_PW_KEY)||'null'); if(_gp){ GAS_PW.on_a=+_gp.on_a||1.3; GAS_PW.idle_a=+_gp.idle_a||0; } }catch(e){}
+var GAS_CHECK_S=3;
+
+function gasSetSame(a,b){ return GAS_KEYS.every(function(k){ return +a[k]===+b[k]; }); }
+function gasWin(c,i){ return (c && c.w && c.w[i]) || {en:false}; }
+/* the same timings and windows (which window is in use does not count) */
+function gasSame(a,b){
+  if(!a||!b) return false;
+  if(!gasSetSame(a,b)) return false;
+  for(var i=0;i<GAS_NW;i++){
+    var x=gasWin(a,i), y=gasWin(b,i);
+    if(!!x.en!==!!y.en) return false;
+    if(x.en && (+x.from!==+y.from || +x.to!==+y.to || !gasSetSame(x,y))) return false;
+  }
+  return true;
+}
+function gasSetValid(c,pre){
+  for(var i=0;i<GAS_KEYS.length;i++){
+    var k=GAS_KEYS[i], v=c[k], l=GAS_LIM[k];
+    if(v==null || v==='' || isNaN(v) || Math.round(v)!==+v) return pre+gasName(k)+': type a whole number of seconds.';
+    if(v<l[0] || v>l[1]) return pre+gasName(k)+' must be between '+l[0]+' and '+l[1]+' s.';
+  }
+  return '';
+}
+function gasValid(c){
+  if(!c) return 'No timings.';
+  var e=gasSetValid(c,'');
+  for(var i=0;!e && i<GAS_NW;i++){
+    var w=gasWin(c,i); if(!w.en) continue;
+    if(w.from==null || w.to==null || isNaN(w.from) || isNaN(w.to)) e='Window '+(i+1)+': set the start and end time.';
+    else if(+w.from===+w.to) e='Window '+(i+1)+': start and end must be different.';
+    else e=gasSetValid(w,'Window '+(i+1)+', ');
+  }
+  return e;
+}
+/* which set runs at each minute of the day: 0 = default, n = window n (first match wins, like the node) */
+function gasWhich(c,m){
+  for(var i=0;i<GAS_NW;i++){
+    var w=gasWin(c,i); if(!w.en || +w.from===+w.to) continue;
+    var f=+w.from, t=+w.to;
+    if(f<t ? (m>=f && m<t) : (m>=f || m<t)) return i+1;
+  }
+  return 0;
+}
+function gasMinutes(c){
+  var n=[0,0,0,0];
+  for(var m=0;m<1440;m++) n[gasWhich(c,m)]++;
+  return n;
+}
+function gasHHMM(m){ m=+m; if(m>=1440) return '24:00'; return pad(Math.floor(m/60))+':'+pad(m%60); }
+function gasMin(t){ var a=/^(\d{1,2}):(\d{2})/.exec(t||''); return a ? (+a[1])*60+(+a[2]) : null; }
+/* fill in the three windows, so the editor always has something to show */
+function gasNorm(c){
+  c.w=(c.w||[]).slice(0,GAS_NW);
+  while(c.w.length<GAS_NW) c.w.push({en:false});
+  c.w.forEach(function(w,i){
+    if(w.from==null) w.from=[360,720,1080][i];
+    if(w.to==null) w.to=[720,1080,1440][i];
+    GAS_KEYS.forEach(function(k){ if(w[k]==null) w[k]=c[k]; });
+  });
+  delete c.act;
+  return c;
+}
+function gasName(k){
+  return {v1:'Valve 1 open',v2:'Valve 2 open',v3:'Valve 3 open',p1:'Valve 1 purge',p2:'Valve 2 purge',
+          p3:'Valve 3 purge',off:'All off after each purge',gap:'Between rounds'}[k]||k;
+}
+/* round length, on-time and energy for one set of timings */
+function gasPower(c){
+  if(!c || gasValid(c)) return null;
+  var on=0, round=+c.gap;
+  [1,2,3].forEach(function(i){
+    on+= +c['v'+i] + +c['p'+i];
+    round+= GAS_CHECK_S + +c['v'+i] + +c['p'+i] + +c.off;
+  });
+  var perDay=86400/round, onDay=on*perDay;                 /* s per day with fan (and valve) on */
+  var ah=onDay/3600*GAS_PW.on_a + (86400-onDay)/3600*GAS_PW.idle_a;
+  var wh=ah*GAS_PW.volt;
+  return {round:round, perDay:perDay, onDay:onDay, ah:ah, wh:wh, avgA:ah/24,
+          batt:ah/GAS_PW.batt_ah*100, sun:wh/(GAS_PW.panel_w*0.75)};
+}
+/* the whole day: each set weighted by the minutes it is in use */
+function gasDay(c){
+  if(!c || gasValid(c)) return null;
+  var mins=gasMinutes(c), out={perDay:0,onDay:0,ah:0,wh:0,avgA:0,batt:0,sun:0};
+  for(var i=0;i<=GAS_NW;i++){
+    if(!mins[i]) continue;
+    var p=gasPower(i?c.w[i-1]:c), f=mins[i]/1440;
+    ['perDay','onDay','ah','wh','avgA','batt','sun'].forEach(function(k){ out[k]+=p[k]*f; });
+  }
+  out.mins=mins;
+  return out;
+}
+function gasDur(s){
+  s=Math.round(s);
+  if(s<90) return s+' s';
+  if(s<5400) return (s/60).toFixed(1)+' min';
+  return (s/3600).toFixed(1)+' h';
+}
+function gasPage(){                       /* called from ctlRender for the gas room */
+  var host=$('ctlBody'), pill=$('ctlPill'), s=CTL.snap, tok=ctlTok();
+  if(!s){
+    if(pill) pill.textContent=CTL.err?'Server not reachable':'Loading…';
+    return ctlNotice(host, CTL.err?'Could not read the state: '+CTL.err:'Reading the state…');
+  }
+  if(s.kind!=='gas'){
+    return ctlNotice(host,'The dashboard server does not know about the gas node controls yet. Update coolroom_api.py on the server and restart it.');
+  }
+  if(!$('gasS')){
+    host.innerHTML=
+      '<div class="card pad ctlcard"><div class="sect">Status now</div><div id="gasS"></div></div>'+
+      '<div class="card pad ctlcard"><div class="sect">Control password</div><div id="ctlL"></div><div class="ctlmsg" id="ctlMsg"></div></div>'+
+      '<div class="card pad ctlcard"><div class="sect">Step timings</div><div class="autoinfo" id="gasInfo"></div><div id="gasBox"></div></div>'+
+      '<div class="card pad ctlcard"><div class="sect">Estimated power use</div><div id="gasPw"></div></div>';
+    GAS.draft=null;
+  }
+  var online=!!s.online, brokerOk=s.broker&&s.broker.connected;
+  var pending=s.requested && !gasSame(s.requested,s.cfg);
+  if(pill){
+    pill.textContent=!brokerOk?'Broker disconnected':!online?'Node offline':pending?'Online · change waiting':'Online';
+    pill.className='pill '+(!brokerOk||!online?'bad':pending?'warn':'good');
+  }
+  var a0=s.cfg&&s.cfg.act?gasWin(s.cfg,s.cfg.act-1):s.cfg, r0=gasPower(a0&&a0.en!==false?a0:s.cfg);
+  ctlBox('gasS','<div class="ctlstat">'+
+    ctlTile('Gas node', online?'Online':'Offline', online?'ok':'err', 'last reading '+ctlAge(s.data_age_s))+
+    ctlTile('Last reading', s.last_valve?('Valve '+s.last_valve):'—', '', s.last_round!=null?('round '+s.last_round):'')+
+    ctlTile('Timings', !s.cfg?'Not reported':pending?'Change waiting':'Confirmed', !s.cfg?'warn':pending?'warn':'ok',
+            s.cfg?('reported '+ctlAge(s.cfg_age_s)+(s.cfg_from==='saved copy'?' (saved copy)':'')):'node has not answered yet')+
+    ctlTile('In use now', !s.cfg||s.cfg.act==null?'—':s.cfg.act?('Window '+s.cfg.act):'Default', '',
+            (function(){ var a=s.cfg&&s.cfg.act, w=a?gasWin(s.cfg,a-1):null;
+              return w&&w.en?(gasHHMM(w.from)+'–'+gasHHMM(w.to)):(s.cfg&&s.cfg.act===0?'no window matches':''); })())+
+    ctlTile('Round', r0?gasDur(r0.round):'—', '', r0?('about '+Math.round(r0.perDay)+' a day'):'')+
+    '</div><div class="note" style="margin-top:11px">Broker: '+esc(s.broker.host||'')+(brokerOk?' (connected)':' (not connected)')+
+    '. Topics: '+esc(s.topics.set)+' (to the node), '+esc(s.topics.cfg)+' (from the node).</div>');
+
+  ctlBox('ctlL',ctlPwHtml(s,tok),ctlPwWire);
+
+  if(!GAS.draft || (!GAS.dirty && !GAS.sending)){
+    var base=s.requested||s.cfg||GAS_FALLBACK;
+    var sig=JSON.stringify(base);
+    if(sig!==GAS.base || !GAS.draft){ GAS.base=sig; GAS.draft=gasNorm(JSON.parse(sig)); gasDraw(); }
+  }
+  /* did the node confirm what we sent? */
+  if(GAS.sending){
+    var since=(Date.now()-GAS.sentAt)/1000;
+    if(s.requested && gasSame(s.requested,GAS.draft) && s.sent_age_s!=null && s.sent_age_s<since+1){
+      GAS.sending=false; GAS.dirty=false;
+      gasSay('Sent. The node uses it from its next round and confirms here when it does.','ok');
+    }else if(since>10){
+      GAS.sending=false; gasSay('The server did not confirm the send. Check its status before trying again.','err');
+    }
+  }
+  if(GAS.cls==='ok' && pending===false && s.cfg && gasSame(s.cfg,GAS.draft) && GAS.info.indexOf('Sent')===0)
+    gasSay('The node confirmed the new timings.','ok');
+  gasButtons(); gasInfoLine(); gasPwDraw();
+}
+function gasSay(t,c){ GAS.info=t; GAS.cls=c||''; gasInfoLine(); }
+function gasInfoLine(){
+  var e=$('gasInfo'), s=CTL.snap; if(!e||!s) return;
+  var t=GAS.info, c=GAS.cls;
+  if(!t){
+    if(GAS.dirty){ t='You have changes that are not sent yet.'; c='warn'; }
+    else if(s.requested && !gasSame(s.requested,s.cfg)){
+      t='Sent '+ctlAge(s.sent_age_s)+'. Waiting for the node: it reads new timings at the start of each round, and gets them when it reconnects if it is offline.'; c='warn';
+    }
+    else if(!s.cfg){ t='The node has not reported its timings yet (it does after the new sketch is uploaded). The boxes show the last known values.'; c=''; }
+    else { t='These are the timings the node is running now.'; c=''; }
+  }
+  e.textContent=t; e.className='autoinfo '+c;
+}
+function gasButtons(){
+  var sv=$('gasSave'), dc=$('gasDiscard'), why=$('gasWhy'), s=CTL.snap, msg='';
+  var err=gasValid(GAS.draft);
+  if(!ctlTok()) msg='Unlock with the control password to send.';
+  else if(s && !(s.broker&&s.broker.connected)) msg='The dashboard server is not connected to the MQTT broker.';
+  else if(err && GAS.dirty) msg=err;
+  if(sv) sv.disabled=!ctlTok() || !(s&&s.broker&&s.broker.connected) || GAS.sending || !GAS.dirty || !!err;
+  if(dc) dc.disabled=!GAS.dirty || GAS.sending;
+  if(why){ why.textContent=msg; why.style.color=(err&&GAS.dirty)?'var(--err)':''; }
+}
+function gasDraw(){
+  var box=$('gasBox'); if(!box || !GAS.draft) return;
+  var s=CTL.snap||{}, run=s.cfg, c=GAS.draft;
+  var num=function(path,val,ref){
+    var k=path.split('.').pop(), l=GAS_LIM[k];
+    return '<input type="number" class="autonum" data-g="'+path+'" value="'+(val==null?'':val)+'" step="1" min="'+l[0]+'" max="'+l[1]+'" style="width:84px">'+
+      '<span class="autou">s</span>'+(ref&&ref[k]!=null?'<span class="note" style="margin:0">now '+ref[k]+' s</span>':'');
+  };
+  var setRows=function(pre,set,ref){
+    var h='';
+    [1,2,3].forEach(function(i){
+      h+=ctlRowH('Valve '+i,'<span>open</span>'+num(pre+'v'+i,set['v'+i],ref)+'<span>then fan-only purge</span>'+num(pre+'p'+i,set['p'+i],ref));
+    });
+    h+=ctlRowH('All off',num(pre+'off',set.off,ref),'After each purge, with the fan and valves off.');
+    h+=ctlRowH('Between rounds',num(pre+'gap',set.gap,ref),'Everything off after valve 3, before the next round.');
+    return h;
+  };
+  var mins=gasValid(c)?null:gasMinutes(c);
+  var used=function(i){ return mins?('used '+(mins[i]/60).toFixed(mins[i]%60?1:0)+' h a day'):''; };
+  var rate=function(set){ var p=gasPower(set); return p?('round '+gasDur(p.round)+', '+p.ah.toFixed(1)+' Ah a day if it ran all day'):''; };
+  var h='<div class="autosec"><h4>Default timings — used whenever no window below is on</h4>'+
+        '<div class="note" style="margin:0 0 6px" id="gasN0">'+[used(0),rate(c)].filter(Boolean).join(' · ')+'</div>'+
+        '<div class="ctlgrid">'+setRows('',c,run)+'</div></div>';
+  c.w.forEach(function(w,i){
+    var P='w'+i+'.', rw=run?gasWin(run,i):null;
+    h+='<div class="autosec"><h4><label style="display:inline-flex;gap:8px;align-items:center;cursor:pointer">'+
+       '<input type="checkbox" class="autock" data-g="'+P+'en"'+(w.en?' checked':'')+'>Time window '+(i+1)+'</label></h4>'+
+       '<div class="autorow"><span>from</span><input type="time" data-g="'+P+'from" value="'+gasHHMM(w.from===1440?0:w.from)+'" style="width:auto"'+(w.en?'':' disabled')+'>'+
+       '<span>to</span><input type="time" data-g="'+P+'to" value="'+(w.to>=1440?'00:00':gasHHMM(w.to))+'" style="width:auto"'+(w.en?'':' disabled')+'>'+
+       '<span class="note" style="margin:0" id="gasN'+(i+1)+'">'+(w.en?[used(i+1),rate(w)].filter(Boolean).join(' · '):'Off')+'</span>'+
+       (rw&&rw.en?'<span class="note" style="margin:0">node now has '+gasHHMM(rw.from)+'–'+gasHHMM(rw.to)+'</span>':'')+'</div>'+
+       (w.en?'<div class="ctlgrid">'+setRows(P,w,rw&&rw.en?rw:null)+'</div>':'')+'</div>';
+  });
+  h+='<div class="note" style="margin:6px 0 0">Times are the node\'s local time from the cell network. A window from 18:00 to 06:00 runs over midnight; '+
+     'if windows overlap, the lower number wins. The node picks the set at the start of each round, so a switch happens at the first round after the time.</div>';
+  box.innerHTML=h+
+    '<div class="autorow autoact" style="margin-top:10px"><button type="button" class="btn sm pri" id="gasSave">Save and send to the node</button>'+
+    '<button type="button" class="btn sm" id="gasDiscard">Discard changes</button><span class="note" id="gasWhy"></span></div>';
+  if(!box._wired){
+    box._wired=true;
+    var onField=function(e){
+      var t=e.target, g=t.dataset && t.dataset.g; if(!g || !GAS.draft) return;
+      var parts=g.split('.'), obj=GAS.draft, k=parts[parts.length-1];
+      if(parts.length===2) obj=GAS.draft.w[+parts[0].slice(1)];
+      if(k==='en') obj.en=t.checked;
+      else if(k==='from'||k==='to'){ var m=gasMin(t.value); if(m==null) return; obj[k]=(k==='to'&&m===0)?1440:m; }
+      else obj[k]=t.value===''?null:Number(t.value);
+      GAS.dirty=true; GAS.info='';
+      if(k==='en') gasDraw();          /* only a window switched on or off changes the layout */
+      else gasNotes();
+      gasInfoLine(); gasButtons(); gasPwDraw();
+    };
+    box.addEventListener('input',function(e){ if(e.target.type!=='checkbox' && e.target.type!=='time') onField(e); });
+    box.addEventListener('change',onField);
+    box.addEventListener('click',function(e){
+      var b=e.target.closest('button'); if(!b) return;
+      if(b.id==='gasSave') gasSave();
+      if(b.id==='gasDiscard'){ GAS.dirty=false; GAS.draft=null; GAS.base=''; gasSay('',''); ctlRender(); }
+    });
+  }
+  gasButtons();
+}
+/* the "used N h a day · round …" lines, without touching the inputs */
+function gasNotes(){
+  var c=GAS.draft; if(!c) return;
+  var mins=gasValid(c)?null:gasMinutes(c);
+  var txt=function(i,set){
+    var p=gasPower(set), a=[];
+    if(mins) a.push('used '+(mins[i]/60).toFixed(mins[i]%60?1:0)+' h a day');
+    if(p) a.push('round '+gasDur(p.round)+', '+p.ah.toFixed(1)+' Ah a day if it ran all day');
+    return a.join(' · ');
+  };
+  setTx('gasN0', txt(0,c));
+  c.w.forEach(function(w,i){ setTx('gasN'+(i+1), w.en?txt(i+1,w):'Off'); });
+}
+function gasPwDraw(){
+  var box=$('gasPw'); if(!box) return;
+  var s=CTL.snap||{}, a=gasDay(gasNorm(JSON.parse(JSON.stringify(s.cfg||GAS_FALLBACK)))), b=gasDay(GAS.draft), changed=GAS.dirty&&b;
+  /* energy rows are coloured: more use red, less green; the others stay plain */
+  var row=function(k,f,unit,dec,plain){
+    var va=a?f(a):null, vb=b?f(b):null, d='';
+    if(changed && va!=null && vb!=null){
+      var diff=vb-va, cls=(plain||Math.abs(diff)<Math.pow(10,-dec)/2)?'':(diff>0?'err':'ok');
+      d='<td class="'+cls+'" style="color:'+(cls==='err'?'var(--err)':cls==='ok'?'var(--ok)':'inherit')+'">'+
+        (diff>0?'+':'')+diff.toFixed(dec)+(unit?' '+unit:'')+'</td>';
+    }else if(changed) d='<td>—</td>';
+    return '<tr><td>'+k+'</td><td><b>'+(va==null?'—':va.toFixed(dec)+(unit?' '+unit:''))+'</b></td>'+
+      (changed?'<td><b>'+(vb==null?'—':vb.toFixed(dec)+(unit?' '+unit:''))+'</b></td>'+d:'')+'</tr>';
+  };
+  var h='<table class="stats" style="width:100%"><thead><tr><th></th><th>'+(s.cfg?'Running now':'Last known')+'</th>'+
+    (changed?'<th>With your changes</th><th>Change</th>':'')+'</tr></thead><tbody>'+
+    row('Rounds a day',function(x){return x.perDay;},'',0,true)+
+    row('Fan and valve on per day',function(x){return x.onDay/3600;},'h',1)+
+    row('Energy per day',function(x){return x.ah;},'Ah',1)+
+    row('Energy per day',function(x){return x.wh;},'Wh',0)+
+    row('Average current',function(x){return x.avgA;},'A',2)+
+    row('Share of the '+GAS_PW.batt_ah+' Ah battery per day',function(x){return x.batt;},'%',0)+
+    row('Full-sun hours the '+GAS_PW.panel_w+' W panel needs',function(x){return x.sun;},'h',1)+
+    '</tbody></table>';
+  if(GAS.dirty && !b) h+='<div class="note" style="color:var(--err)">'+esc(gasValid(GAS.draft))+'</div>';
+  h+='<div class="autorow" style="margin-top:12px"><span>Current while the fan and a valve run</span>'+
+     '<input type="number" class="autonum" id="gasOnA" value="'+GAS_PW.on_a+'" step="0.1" min="0" max="20" style="width:80px"><span>A</span>'+
+     '<span style="margin-left:10px">Current at other times</span>'+
+     '<input type="number" class="autonum" id="gasIdleA" value="'+GAS_PW.idle_a+'" step="0.05" min="0" max="5" style="width:80px"><span>A</span></div>'+
+     '<div class="note" style="margin-top:8px">Whole-day estimate: each set of timings counts for the hours it is in use. At '+GAS_PW.volt+' V. The fan-only purge is counted at the full current, so this is an upper figure. '+
+     'Each valve adds about '+GAS_CHECK_S+' s for the sensor check before it opens. The panel figure allows 25% for losses.</div>';
+  /* keep the current boxes if someone is typing in them */
+  var act=document.activeElement, keep=act&&(act.id==='gasOnA'||act.id==='gasIdleA')?act.id:null;
+  if(box.dataset.h===h) return;
+  if(keep){
+    var t=box.querySelector('table'); var tmp=document.createElement('div'); tmp.innerHTML=h;
+    if(t) t.outerHTML=tmp.querySelector('table').outerHTML;
+    return;
+  }
+  box.dataset.h=h; box.innerHTML=h;
+  var w=function(id,key){
+    var e=$(id); if(!e) return;
+    e.oninput=function(){
+      var v=parseFloat(e.value); if(!isFinite(v)||v<0) return;
+      GAS_PW[key]=v;
+      try{ localStorage.setItem(GAS_PW_KEY,JSON.stringify({on_a:GAS_PW.on_a,idle_a:GAS_PW.idle_a})); }catch(x){}
+      gasPwDraw();
+    };
+  };
+  w('gasOnA','on_a'); w('gasIdleA','idle_a');
+}
+async function gasSave(){
+  var c=GAS.draft, err=gasValid(c);
+  if(err){ gasSay(err,'err'); return; }
+  var t=ctlTok(); if(!t){ gasSay('Locked — enter the control password first.','warn'); return; }
+  GAS.sending=true; gasButtons(); gasSay('Sending…','');
+  try{
+    var r=await ctlPost('/api/control/timings',{room:ROOM.id,token:t,cfg:c});
+    if(r.ok){ GAS.sentAt=Date.now(); ctlTouchTok(); log('Gas node timings sent','s'); ctlPoll(); }
+    else{
+      GAS.sending=false;
+      if(r.locked) ctlSetTok(null);
+      gasSay('Not sent: '+(r.error||('HTTP '+r._status)),'err');
+    }
+  }catch(e){ GAS.sending=false; gasSay('Not sent — could not reach the server: '+e.message,'err'); }
+  gasButtons();
 }
 /* ================= boot ================= */
 loadSwatches();
