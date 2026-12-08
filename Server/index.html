@@ -195,6 +195,34 @@ code{font-family:ui-monospace,'SF Mono',Menlo,monospace;font-size:calc(11.5px*va
 .toprow{display:flex;align-items:flex-start;gap:14px;flex-wrap:wrap;margin-bottom:4px}
 .toprow .right{margin-left:auto;display:flex;gap:9px;align-items:center;flex-wrap:wrap}
 
+/* ================= cool room sources ================= */
+.famhead{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:6px 0 12px;
+  font-size:calc(15px*var(--fsk));font-weight:800;color:var(--tx)}
+.famhead small{font-size:calc(12px*var(--fsk));font-weight:600;color:var(--tx3)}
+#famSecs .tiles{margin-bottom:18px}
+.srcbar{margin-bottom:12px}
+.srcbar select{min-width:220px}
+/* ================= power ================= */
+.pwnow{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:11px;margin-bottom:16px}
+.reptile b u{font-size:.5em;text-decoration:none;color:var(--tx3);font-weight:700;margin-left:3px;letter-spacing:0}
+.pwnow .reptile small.age.old{color:var(--warn)}
+.pwgrid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
+@media(max-width:900px){ .pwgrid{grid-template-columns:1fr} }
+.pwcard .sect{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.pwcard .sect select{width:auto;min-width:0;padding:5px 26px 5px 10px;font-size:calc(12px*var(--fsk))}
+.pwlist{display:flex;flex-direction:column}
+.pwrow{display:grid;grid-template-columns:12px 1fr auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.pwrow:last-child{border-bottom:none}
+.pwrow i{width:10px;height:10px;border-radius:3px}
+.pwrow span{color:var(--tx2);font-weight:500;font-size:calc(13px*var(--fsk))}
+.pwrow span small{display:block;color:var(--tx3);font-size:calc(11px*var(--fsk));font-weight:600}
+.pwrow b{font-variant-numeric:tabular-nums;font-size:calc(15px*var(--fsk));font-weight:800}
+.pwrow b u{text-decoration:none;color:var(--tx3);font-size:.75em;margin-left:3px;font-weight:700}
+.pwcov{display:inline-block;min-width:38px;padding:1px 6px;border-radius:6px;font-size:calc(11px*var(--fsk));font-weight:700;background:rgba(47,158,104,.14);color:var(--ok)}
+.pwcov.mid{background:rgba(215,154,43,.16);color:var(--warn)}
+.pwcov.low{background:rgba(221,79,67,.14);color:var(--err)}
+.pwfoot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap}
+
 /* ================= detail ================= */
 .toolbar{display:flex;gap:13px;flex-wrap:wrap;align-items:flex-end;margin-bottom:16px;
   background:var(--panel);border-radius:var(--r-card);padding:16px 18px;
@@ -639,6 +667,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
   <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.2 12 3l9 7.2V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></symbol>
   <symbol id="i-gas" viewBox="0 0 24 24"><circle cx="8" cy="9" r="2.1"/><circle cx="15.5" cy="6.5" r="1.5"/><circle cx="16" cy="13" r="2.6"/><circle cx="9.5" cy="16.5" r="1.7"/></symbol>
   <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 2s4.5 4.2 4.5 8.2a4.5 4.5 0 0 1-9 0C7.5 8.4 9 6.6 9 6.6"/><path d="M12 22a6 6 0 0 0 6-6c0-1.6-.6-3-1.5-4.2"/><path d="M12 22a6 6 0 0 1-6-6c0-1.2.3-2.3.9-3.3"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
   <symbol id="i-report" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></symbol>
   <symbol id="i-calc" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8"/><path d="M8 11h2M14 11h2M8 16h2M14 16h2"/></symbol>
   <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></symbol>
@@ -684,8 +713,10 @@ body.locked .shell,body.locked .mnav{display:none!important}
     <div class="logo">CR</div>
     <button class="rbtn on" data-go="overview" aria-label="Overview">
       <svg class="ic"><use href="#i-home"/></svg><span class="tip">Overview</span></button>
-    <button class="rbtn" data-go="detail" aria-label="Detail">
-      <svg class="ic"><use href="#i-chart"/></svg><span class="tip">Detail</span></button>
+    <button class="rbtn" data-go="detail" aria-label="View graph">
+      <svg class="ic"><use href="#i-chart"/></svg><span class="tip">View graph</span></button>
+    <button class="rbtn" data-go="power" aria-label="Power">
+      <svg class="ic"><use href="#i-bolt"/></svg><span class="tip">Power</span></button>
     <button class="rbtn" data-go="control" aria-label="Control" style="display:none">
       <svg class="ic"><use href="#i-sliders"/></svg><span class="tip">Control</span></button>
     <button class="rbtn" data-go="calc" aria-label="Calculations">
@@ -731,19 +762,39 @@ body.locked .shell,body.locked .mnav{display:none!important}
 
         <div class="statusrow" id="statusRow"></div>
 
+        <div class="famhead" id="famMainHead" style="display:none"><span>Main measuring</span></div>
         <div class="tiles" id="tileGrid"></div>
+        <div id="famSecs"></div>
+
+        <div class="card pad pwcard" id="ovPower" style="margin-bottom:16px">
+          <div class="sect"><span>Power consumption</span>
+            <select id="ovPwPeriod" aria-label="Period for the power summary">
+              <option value="today">Today</option>
+              <option value="yesterday">Yesterday</option>
+              <option value="7d">Last 7 days</option>
+              <option value="30d">Last 30 days</option>
+              <option value="month">This month</option>
+              <option value="lastmonth">Last month</option>
+            </select></div>
+          <div class="pwlist" id="ovPwList"><div class="note">Loading…</div></div>
+          <div class="pwfoot">
+            <span class="note" id="ovPwNote" style="margin:0"></span>
+            <button class="btn sm" type="button" data-go="power">Open Power page</button>
+          </div>
+        </div>
 
         <div class="card pad">
           <div class="sect">Today so far</div>
           <table class="stats" id="todayTable"></table>
         </div>
+
       </section>
 
       <!-- ============ DETAIL ============ -->
       <section class="view" id="v-detail">
         <div class="toprow">
           <div>
-            <div class="h1"><span>Detail</span></div>
+            <div class="h1"><span>View graph</span></div>
             <p class="sub" id="dtSub">Ctrl + scroll to zoom, drag to pan, shift+drag to box-zoom.</p>
           </div>
           <div class="right">
@@ -752,6 +803,9 @@ body.locked .shell,body.locked .mnav{display:none!important}
           </div>
         </div>
 
+        <div class="toolbar srcbar" id="srcWrap" style="display:none">
+          <div><label for="srcSel">Data source</label><select id="srcSel"></select></div>
+        </div>
         <div class="chips" id="measChips"></div>
 
         <div class="toolbar">
@@ -788,6 +842,96 @@ body.locked .shell,body.locked .mnav{display:none!important}
         </div>
       </section>
 
+      <!-- ============ POWER ============ -->
+      <section class="view" id="v-power">
+        <div class="toprow">
+          <div>
+            <div class="h1"><span>Power</span></div>
+            <p class="sub">Solar plant (Deye), cold room (CORNTROL) and cool room energy meter. Energy is worked out from the power readings, so it is an estimate; the coverage column shows how much of the period has readings.</p>
+          </div>
+          <div class="right">
+            <span class="pill" id="pwPill">—</span>
+            <button class="btn sm" id="pwReset" type="button" style="display:none">Reset zoom</button>
+            <button class="btn sm wic" id="pwRefresh" type="button"><svg class="ic sm"><use href="#i-refresh"/></svg>Refresh</button>
+          </div>
+        </div>
+
+        <div class="sect">Right now</div>
+        <div class="pwnow" id="pwNow"></div>
+
+        <div class="toolbar">
+          <div><label for="pwDate">Date</label><select id="pwDate"></select></div>
+          <div id="pwSpanW"><label for="pwSpan">Time range</label><select id="pwSpan"></select></div>
+          <div id="pwFromHW" style="display:none"><label for="pwFromH">From</label><select id="pwFromH"></select></div>
+          <div id="pwToHW" style="display:none"><label for="pwToH">To</label><select id="pwToH"></select></div>
+          <div id="pwFromW"><label for="pwFrom">From date</label><input type="date" id="pwFrom"></div>
+          <div id="pwToW"><label for="pwTo">Until date</label><input type="date" id="pwTo"></div>
+          <div><label for="pwHours">Hours</label><select id="pwHours">
+            <option value="all">All day</option>
+            <option value="solar">Only while solar is producing</option>
+          </select></div>
+          <div style="min-width:0"><label>Move</label>
+            <div class="seg"><button type="button" id="pwPrev">‹ Earlier</button><button type="button" id="pwNext">Later ›</button></div></div>
+        </div>
+
+        <div class="reptiles" id="pwTiles"></div>
+
+        <div class="card pad" style="margin-bottom:16px">
+          <div class="sect">Energy by source</div>
+          <table class="stats" id="pwTable"></table>
+          <div class="note" id="pwNote" style="margin-top:11px"></div>
+        </div>
+
+        <div class="card ch pad" style="margin-bottom:16px">
+          <div class="sect">Power over the period <span style="text-transform:none;letter-spacing:0;font-weight:500;color:var(--tx3)">— Ctrl + scroll to zoom, drag to pan, Shift + drag to box-zoom</span></div>
+          <div class="cv" style="height:300px"><canvas id="pwLine"></canvas></div>
+        </div>
+        <div class="pwgrid">
+          <div class="card ch pad">
+            <div class="sect">Energy per day</div>
+            <div class="cv" style="height:260px"><canvas id="pwDays"></canvas></div>
+          </div>
+          <div class="card ch pad">
+            <div class="sect">Battery charge level</div>
+            <div class="cv" style="height:260px"><canvas id="pwSoc"></canvas></div>
+            <div class="note" id="pwSocNote" style="margin-top:8px"></div>
+          </div>
+        </div>
+        <div class="card pad" id="pwBase" style="margin:16px 0">
+          <div class="sect">Baseline: before and after installing your product</div>
+          <div class="toolbar" style="margin:4px 0 12px">
+            <div><label for="pwInst">Product installed on</label><input type="date" id="pwInst"></div>
+            <div><label for="pwBMode">Baseline value</label><select id="pwBMode">
+              <option value="auto">Auto: average of whole days</option>
+              <option value="manual">Manual: type kWh/day</option>
+            </select></div>
+            <div><label for="pwMinCov">A day counts when readings cover</label><select id="pwMinCov">
+              <option value="0.8">at least 80 % of 24 h</option>
+              <option value="0.9">at least 90 % of 24 h</option>
+              <option value="0.95">at least 95 % of 24 h</option>
+              <option value="0.99">the whole 24 h</option>
+            </select></div>
+            <div><label for="pwBaseFrom">Baseline from</label><input type="date" id="pwBaseFrom"></div>
+            <div><label for="pwBaseTo">Baseline until</label><input type="date" id="pwBaseTo"></div>
+            <div><label for="pwCmpFrom">Compare from</label><input type="date" id="pwCmpFrom"></div>
+            <div><label for="pwCmpTo">Compare until</label><input type="date" id="pwCmpTo"></div>
+          </div>
+          <table class="stats" id="pwBaseTable"></table>
+          <div style="display:flex;gap:14px;margin:22px 0 8px;align-items:flex-end;flex-wrap:wrap">
+            <div class="sect" style="margin:0;flex:1 1 auto">Daily energy by source (kWh/day) — where each day&rsquo;s energy came from</div>
+            <div><label for="pwStFrom">Show from</label><input type="date" id="pwStFrom"></div>
+            <div><label for="pwStTo">Show until</label><input type="date" id="pwStTo"></div>
+          </div>
+          <div class="cv" style="height:320px"><canvas id="pwBaseStackChart"></canvas></div>
+          <div style="display:flex;gap:14px;margin:22px 0 8px;align-items:flex-end;flex-wrap:wrap">
+            <div class="sect" style="margin:0;flex:1 1 auto">One topic per day vs baseline (kWh/day)</div>
+            <div><label for="pwBTopic">Topic</label><select id="pwBTopic"></select></div>
+          </div>
+          <div class="cv" style="height:280px"><canvas id="pwBaseChart"></canvas></div>
+          <div class="note" id="pwBaseNote" style="margin-top:10px"></div>
+        </div>
+      </section>
+
       <!-- ============ CALCULATIONS ============ -->
       <!-- ============ CONTROL ============ -->
       <section class="view" id="v-control">
@@ -806,11 +950,22 @@ body.locked .shell,body.locked .mnav{display:none!important}
         <div class="toprow">
           <div>
             <div class="h1"><span>Calculations</span></div>
-            <p class="sub">Worked out from the readings loaded on the Detail page — change the time range there to cover a different period.</p>
+            <p class="sub">Worked out from the readings loaded on the View graph page — change the time range there to cover a different period.</p>
           </div>
           <div class="right">
             <span class="pill" id="calcPill">—</span>
           </div>
+        </div>
+
+        <div class="card pad" style="margin-bottom:16px">
+          <div class="toolbar" style="margin:0">
+            <div><label for="calcHours">Hours to include</label>
+              <select id="calcHours">
+                <option value="all">All day</option>
+                <option value="solar">Only while solar is producing</option>
+              </select></div>
+          </div>
+          <div class="note" id="calcHoursNote" style="margin-top:10px">—</div>
         </div>
 
         <!-- ---- difference between two positions ---- -->
@@ -930,7 +1085,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
         <div class="card pad" style="margin-bottom:16px">
           <div class="sect">On the charts</div>
           <div class="optrow">
-            <div class="opt"><label>Show limits on the Detail charts</label>
+            <div class="opt"><label>Show limits on the View graph charts</label>
               <div class="seg" id="alBands"><button data-v="0">Off</button><button class="on" data-v="1">On</button></div>
               <div class="note">Draws each limit as a dashed line and shades the area outside it.</div>
             </div>
@@ -938,9 +1093,9 @@ body.locked .shell,body.locked .mnav{display:none!important}
         </div>
 
         <div class="card pad">
-          <div class="sect">Breaches in the period shown on Detail</div>
+          <div class="sect">Breaches in the period shown on View graph</div>
           <table class="stats" id="alBreach"></table>
-          <div class="note" style="margin-top:11px">Worked out from the readings currently loaded on the Detail page — change the time range there to look further back.</div>
+          <div class="note" style="margin-top:11px">Worked out from the readings currently loaded on the View graph page — change the time range there to look further back.</div>
         </div>
       </section>
 
@@ -1205,7 +1360,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
             </div>
 
             <div class="setpane" id="sp-charts">
-              <div class="sethead"><h2>Charts</h2><p>How every line on the Detail page is drawn. Changes apply the moment you pick them.</p></div>
+              <div class="sethead"><h2>Charts</h2><p>How every line on the View graph page is drawn. Changes apply the moment you pick them.</p></div>
               <div class="card pad">
                 <div class="sect">Shape</div>
                 <div class="optrow">
@@ -1388,7 +1543,8 @@ body.locked .shell,body.locked .mnav{display:none!important}
 
 <nav class="mnav">
   <button class="on" data-go="overview"><svg class="ic sm"><use href="#i-home"/></svg>Overview</button>
-  <button data-go="detail"><svg class="ic sm"><use href="#i-chart"/></svg>Detail</button>
+  <button data-go="detail"><svg class="ic sm"><use href="#i-chart"/></svg>Graphs</button>
+  <button data-go="power"><svg class="ic sm"><use href="#i-bolt"/></svg>Power</button>
   <button data-go="control" style="display:none"><svg class="ic sm"><use href="#i-sliders"/></svg>Control</button>
   <button data-go="calc"><svg class="ic sm"><use href="#i-calc"/></svg>Calc</button>
   <button data-go="alarms"><svg class="ic sm"><use href="#i-bell"/></svg>Alarms<span class="mdot" id="mnavAlarm"></span></button>
@@ -1589,11 +1745,21 @@ function posLabel(p){ return (POS?POS.label:'Position')+' '+p; }
    user can tick any channel. Axes are grouped by unit, never more than three
    on screen at once. */
 var ROOM_COMBO_DEFAULT=[], COMBO_PICK={}, COMBO_EXTRA=[];
+/* lines hidden from a chart by clicking its legend: HIDE[room]['T|T_fan']=true */
+var HIDE={};
+function hideKey(chart,k){ return chart+'|'+k; }
+function isHidden(chart,k){ return !!(ROOM && HIDE[ROOM.id] && HIDE[ROOM.id][hideKey(chart,k)]); }
+function setHidden(chart,k,on){
+  if(!ROOM) return;
+  var h=HIDE[ROOM.id]=HIDE[ROOM.id]||{};
+  if(on) h[hideKey(chart,k)]=true; else delete h[hideKey(chart,k)];
+}
 var AXIS_MAX=3;
 function comboKeys(){
   if(!ROOM) return [];
   var pick=COMBO_PICK[ROOM.id];
-  var want = pick && pick.length ? pick : ROOM_COMBO_DEFAULT;
+  /* never chosen -> the room's suggested set; chosen, even if empty -> exactly that */
+  var want = Array.isArray(pick) ? pick : ROOM_COMBO_DEFAULT;
   return want.filter(function(k){ return KEYS.indexOf(k)>=0; });
 }
 function shortFor(k){
@@ -1674,7 +1840,7 @@ var SPANS=[
   {id:'all',label:'All history',    ms:null}
 ];
 var LS='coolroom_v2';
-var PAGES=['overview','detail','control','calc','alarms','report','export','settings'];
+var PAGES=['overview','detail','power','control','calc','alarms','report','export','settings'];
 
 var S={
   page:'overview',
@@ -1951,32 +2117,38 @@ function wireColourButtons(){
 }
 
 /* ================= sign-in ================= */
-var CRED='db052ea83d55e2f6c8466f667ee7f7f4ab29cda73ff09e9583d02772fae4bd9f';
-var ANAME='ILSlab', AKEY='coolroom_auth_v1', AUTH=null, FAIL={n:0,until:0};
-function credHash(u,p){ return sha256('coolroom-v1|'+String(u).trim().toLowerCase()+'|'+p); }
-function readAuth(){
-  var raw=null;
-  try{ raw=sessionStorage.getItem(AKEY)||localStorage.getItem(AKEY); }catch(e){}
-  if(!raw) return null;
+/* checked on the server: the data under /api/ is only sent to a browser
+   holding the session cookie the server sets after a good sign-in */
+var AUTH=null;
+function authUrl(p){ return (DEMO?'':apiBase())+p; }
+async function readAuth(){
+  if(DEMO) return {u:'demo',exp:Date.now()+12*3600e3,rem:false};
   try{
-    var a=JSON.parse(raw);
-    if(!a||!a.u||!a.exp||a.exp<Date.now()) return null;
-    if(a.sig!==sha256(CRED+'|'+a.u+'|'+a.exp)) return null;
-    return a;
+    var x=await _fetch(authUrl('/api/auth/me'),{cache:'no-store',credentials:'same-origin'});
+    if(!x.ok) return null;
+    var d=await x.json();
+    return d.ok?{u:d.user,exp:d.exp,rem:d.rem}:null;
   }catch(e){ return null; }
 }
-function writeAuth(remember){
-  var exp=Date.now()+(remember?30*86400e3:12*3600e3);
-  var a={u:ANAME,exp:exp,rem:!!remember,sig:sha256(CRED+'|'+ANAME+'|'+exp)};
-  try{ (remember?localStorage:sessionStorage).setItem(AKEY,JSON.stringify(a)); }catch(e){}
-  return a;
-}
-function logout(){
-  try{ localStorage.removeItem(AKEY); sessionStorage.removeItem(AKEY); }catch(e){}
+async function logout(){
+  try{ await _fetch(authUrl('/api/auth/logout'),{method:'POST',credentials:'same-origin',
+       headers:{'Content-Type':'application/json','X-Requested-With':'coolroom'},body:'{}'}); }catch(e){}
+  try{ localStorage.removeItem('coolroom_auth_v1'); sessionStorage.removeItem('coolroom_auth_v1'); }catch(e){}
   clearInterval(S.timer);
   try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){}
   location.reload();
 }
+/* any /api/ answer "sign in first" (session ended or password changed) -> back to the sign-in page */
+var _fetch=window.fetch.bind(window), AUTH_GONE=false;
+window.fetch=function(u,o){
+  return _fetch(u,o).then(function(r){
+    if(r.status===401 && AUTH && !AUTH_GONE && String(u).indexOf('/api/')>=0 && String(u).indexOf('/api/auth/')<0
+       && String(u).indexOf('/api/control/')<0){
+      AUTH_GONE=true; location.reload();
+    }
+    return r;
+  });
+};
 function fillAccount(){
   $('railAv').textContent=AUTH.u.slice(0,2).toUpperCase();
   $('accName').textContent=AUTH.u;
@@ -1988,22 +2160,26 @@ function wireLogin(){
     var show=$('lp').type==='password';
     $('lp').type=show?'text':'password'; this.textContent=show?'Hide':'Show';
   };
-  $('loginForm').addEventListener('submit',function(e){
+  $('loginForm').addEventListener('submit',async function(e){
     e.preventDefault();
-    var now=Date.now(), card=document.querySelector('.lcard');
-    if(now<FAIL.until){ $('lerr').textContent='Too many attempts. Try again in '+Math.ceil((FAIL.until-now)/1000)+' s.'; return; }
+    var card=document.querySelector('.lcard');
     var u=$('lu').value, p=$('lp').value;
     if(!u.trim()||!p){ $('lerr').textContent='Enter both a username and a password.'; return; }
-    if(credHash(u,p)===CRED){
-      FAIL.n=0; $('lerr').textContent=''; $('lp').value='';
-      AUTH=writeAuth($('lrem').checked); startApp();
-    }else{
-      FAIL.n++;
-      if(FAIL.n>=5){ FAIL.until=Date.now()+30000; FAIL.n=0; $('lerr').textContent='Too many attempts. Try again in 30 s.'; }
-      else $('lerr').textContent="That username and password don't match.";
-      card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
-      $('lp').select();
-    }
+    $('lgo').disabled=true; $('lerr').textContent='';
+    var ok=false, msg='';
+    try{
+      var x=await _fetch(authUrl('/api/auth/login'),{method:'POST',credentials:'same-origin',cache:'no-store',
+        headers:{'Content-Type':'application/json','X-Requested-With':'coolroom'},
+        body:JSON.stringify({user:u,password:p,remember:$('lrem').checked})});
+      var d={}; try{ d=await x.json(); }catch(_){}
+      ok=x.ok&&d.ok; msg=d.message||('HTTP '+x.status);
+      if(ok) AUTH={u:d.user,exp:d.exp,rem:d.rem};
+    }catch(err){ msg='Cannot reach the server ('+err.message+').'; }
+    $('lgo').disabled=false;
+    if(ok){ $('lp').value=''; startApp(); return; }
+    $('lerr').textContent=msg;
+    card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
+    $('lp').select();
   });
   $('railOut').onclick=logout;
   $('accLogout').onclick=logout;
@@ -2298,6 +2474,8 @@ function go(page,quiet){
   document.body.classList.toggle('on-report',page==='report');   /* print styles apply to this page only */
   if(page==='report' && typeof repShow==='function' && ROOM) repShow();
   if(typeof ctlPage==='function') ctlPage(page==='control');
+  if(typeof pwPage==='function') pwPage(page);
+  if(typeof famPage==='function') famPage(page);
 }
 Array.prototype.forEach.call(document.querySelectorAll('[data-go]'),function(b){
   b.onclick=function(){ go(b.dataset.go); };
@@ -2482,14 +2660,24 @@ function buildCharts(){
   if(!GROUPS.length) return;
 
   if(S.meas==='combo'){
-    if(!COMBO.length){ host.innerHTML='<div class="card pad"><div class="note">This room has no combined view.</div></div>'; return; }
+    if(!COMBO.length){
+      if(!ROOM_COMBO_DEFAULT.length){ host.innerHTML='<div class="card pad"><div class="note">This room has no combined view.</div></div>'; return; }
+      host.innerHTML='<div class="card pad"><div class="note">Nothing is ticked for the combined chart. '+
+        'Tick channels in <b>Settings \u2192 Charts \u2192 Combined chart lines</b>, or</div>'+
+        '<div style="margin-top:11px"><button class="btn sm" type="button" id="comboRestore">Use the suggested set</button></div></div>';
+      $('comboRestore').onclick=function(){
+        COMBO_PICK[ROOM.id]=ROOM_COMBO_DEFAULT.slice();
+        buildCombo(); buildSeriesRows(); save(); rebuildSoon();
+      };
+      return;
+    }
     var g={id:'combo',title:'All measurements',unit:String(COMBO_AXES.length)+' scales',
            cls:'temp',icon:'i-layers',dec:2};
     var card=el('div','card ch');
     card.innerHTML=cardShell(g,chartHeight(true), !CH.legend ? '' :
       COMBO.map(function(c,i){
-        return '<button type="button" data-series="'+i+'" title="Click to hide or show this line">'+
-          lineSwatch(c.k)+c.short+'</button>';
+        return '<button type="button" data-series="'+i+'" title="Click to hide or show this line"'+
+          (isHidden('combo',c.k)?' class="off"':'')+'>'+lineSwatch(c.k)+c.short+'</button>';
       }).join(''));
     host.appendChild(card);
     S.charts.combo=new Chart($('c-combo'),{
@@ -2506,6 +2694,7 @@ function buildCharts(){
       })},
       options:comboOpts()
     });
+    COMBO.forEach(function(c,i){ if(isHidden('combo',c.k)) S.charts.combo.setDatasetVisibility(i,false); });
     Array.prototype.forEach.call(card.querySelectorAll('[data-series]'),function(btn){
       btn.onclick=function(){
         var c=S.charts.combo, i=+btn.dataset.series;
@@ -2513,6 +2702,7 @@ function buildCharts(){
         var vis=c.isDatasetVisible(i);
         c.setDatasetVisibility(i,!vis);
         btn.classList.toggle('off',vis);
+        setHidden('combo',COMBO[i].k,vis); save();
         c.update('none');
       };
     });
@@ -2528,7 +2718,8 @@ function buildCharts(){
     var lines=plotLines(g);
     var legend = !CH.legend ? '' :
       lines.map(function(ln,i){
-        return '<span><i style="background:'+serColor(i)+'"></i>'+ln.label+'</span>';
+        return '<button type="button" data-line="'+i+'" title="Click to hide or show this line"'+
+          (isHidden(g.id,ln.k)?' class="off"':'')+'><i style="background:'+serColor(i)+'"></i>'+ln.label+'</button>';
       }).join('')+
       '<span id="cmpLg-'+g.id+'" style="display:none"><i class="dash"></i>earlier</span>';
     card.innerHTML=cardShell(g,tall,legend);
@@ -2538,9 +2729,25 @@ function buildCharts(){
     var opts=chartOpts(g);
     opts.plugins.alBands={bands:alBandsFor(g)};
     if(g.state) stateChart(g,lines,sets,opts);
+    var hid=lines.map(function(ln){ return isHidden(g.id,ln.k); });
+    sets.forEach(function(d,j){ if(hid[j % lines.length]) d.hidden=true; });
     S.charts[g.id]=new Chart($('c-'+g.id),{
       type:chartKind(), data:{datasets:sets}, options:opts, plugins:[alBandPlugin]
     });
+    (function(g,lines,card){
+      Array.prototype.forEach.call(card.querySelectorAll('[data-line]'),function(btn){
+        btn.onclick=function(){
+          var c=S.charts[g.id], i=+btn.dataset.line, n=lines.length;
+          if(!c) return;
+          var show=!c.isDatasetVisible(i);
+          c.setDatasetVisibility(i,show);
+          if(c.data.datasets[n+i]) c.setDatasetVisibility(n+i,show);   /* its "earlier" twin too */
+          btn.classList.toggle('off',!show);
+          setHidden(g.id,lines[i].k,!show); save();
+          c.update('none');
+        };
+      });
+    })(g,lines,card);
   });
 }
 
@@ -2925,9 +3132,13 @@ async function loadRooms(){
     log('No room list from the server \u2014 showing the cool room only','w');
     d={rooms:[demoRooms().rooms[0]]};
   }
-  ROOMS=(d.rooms||[]).filter(function(r){ return r.available!==false; });
+  /* hidden rooms are sources of a main room (solar, CORNTROL, Combine):
+     picked on Sensor status, never in the room dropdown */
+  ALLROOMS=(d.rooms||[]).filter(function(r){ return r.available!==false; });
+  ROOMS=ALLROOMS.filter(function(r){ return !r.hidden; });
   if(!ROOMS.length) throw new Error('the server reports no rooms');
-  var want=ROOMS.filter(function(r){ return r.id===S.room; })[0];
+  var want=ALLROOMS.filter(function(r){ return r.id===S.room; })[0];
+  want=want?famRoot(want):null;
   applyRoom(want||ROOMS[0]);
   S.room=ROOM.id;
   buildRoomChips();
@@ -2944,8 +3155,8 @@ function buildRoomChips(){
   }
   if(wrap) wrap.style.display='';
   if(ttl) ttl.className='sronly';      /* the dropdown already shows the name */
-  sel.innerHTML=list.map(function(r){
-    return '<option value="'+r.id+'"'+(r.id===ROOM.id?' selected':'')+'>'+r.short+'</option>';
+  sel.innerHTML=ROOMS.map(function(r){
+    return '<option value="'+r.id+'"'+(r.id===famRoot().id?' selected':'')+'>'+r.short+'</option>';
   }).join('');
   sel.onchange=function(){ switchRoom(this.value); };
 }
@@ -3033,7 +3244,7 @@ function dotsSegSync(){
 }
 
 async function switchRoom(id){
-  var r=ROOMS.filter(function(x){ return x.id===id; })[0];
+  var r=ALLROOMS.filter(function(x){ return x.id===id; })[0];
   if(!r || (ROOM && r.id===ROOM.id)) return;
   applyRoom(r); S.room=r.id;
   S.zoomed=false; S.zlo=null; S.zhi=null;
@@ -3041,7 +3252,7 @@ async function switchRoom(id){
   if(S.sparks){ Object.keys(S.sparks).forEach(function(k){ try{S.sparks[k].destroy();}catch(e){} }); S.sparks=null; }
   var g=$('tileGrid'); if(g){ g.dataset.built=''; g.innerHTML=''; }
   var hold=$('v-'+S.page); if(hold) hold.classList.remove('enter');
-  buildRoomChips(); buildMeasChips(); POS_SIG=''; posSelectSync(); buildCharts();
+  buildRoomChips(); buildSrcSel(); buildMeasChips(); POS_SIG=''; posSelectSync(); buildCharts();
   bootSeries();                      /* the line settings belong to this room */
   alBuildRules(); alRefresh();
   CALC.a=null; CALC.b=null; CALC.k=null;
@@ -3585,7 +3796,7 @@ function save(){
     api:$('api').value, poll:$('poll').value, maxpts:$('maxpts').value,
     stale:$('staleAfter').value, stab:S.stab, meas:S.meas, cmp:S.cmp,
     span:S.span, date:S.date, from:S.from, to:S.to,
-    ch:CH, ty:TY, cs:CS, room:S.room, diag:S.diag, pos:S.pos, dots:S.dots, pick:COMBO_PICK, calc:CALC,
+    ch:CH, ty:TY, cs:CS, room:S.room, diag:S.diag, pos:S.pos, dots:S.dots, pick:COMBO_PICK, pickv:2, hide:HIDE, calc:CALC,
     al:AL, alui:AL_UI,
     exEvery:exEveryStep(), exHow:exEveryHow()})); }catch(e){}
 }
@@ -3632,7 +3843,15 @@ function load(){
       if(c.alui.which==='err'||c.alui.which==='all') AL_UI.which=c.alui.which;
     }
     if(c.pick && typeof c.pick==='object') Object.keys(c.pick).forEach(function(rid){
-      if(Array.isArray(c.pick[rid])) COMBO_PICK[rid]=c.pick[rid].slice();
+      if(!Array.isArray(c.pick[rid])) return;
+      /* before pickv 2 an empty list meant "the suggested set" */
+      if(!c.pickv && !c.pick[rid].length) return;
+      COMBO_PICK[rid]=c.pick[rid].slice();
+    });
+    if(c.hide && typeof c.hide==='object') Object.keys(c.hide).forEach(function(rid){
+      var h=c.hide[rid]; if(!h || typeof h!=='object') return;
+      HIDE[rid]={};
+      Object.keys(h).forEach(function(k){ if(h[k]===true) HIDE[rid][k]=true; });
     });
     if(c.room) S.room=c.room;
     if(c.pos!=null) S.pos=String(c.pos);
@@ -4010,7 +4229,7 @@ function buildSeriesRows(){
 function comboAxisNote(){
   var n=$('comboAxisNote'); if(!n) return;
   var picked=comboKeys().length, drawn=COMBO.length;
-  if(!picked){ n.innerHTML='<b>Nothing ticked.</b> The combined chart falls back to the suggested set.'; return; }
+  if(!picked){ n.innerHTML='<b>Nothing ticked.</b> The combined chart stays empty until you tick a channel.'; return; }
   var axes=COMBO_AXES.map(function(a){ return a.unit||'no unit'; });
   var txt='Drawing <b>'+drawn+'</b> line'+(drawn===1?'':'s')+' on '+axes.length+
           (axes.length===1?' scale':' scales')+' ('+axes.join(', ')+').';
@@ -4122,7 +4341,7 @@ function wireSeries(){
   var a=$('csAll');
   if(a) a.onclick=function(){ setPick(DEFS.map(function(d){return d.k;}),'All channels ticked'); };
   var n=$('csNone');
-  if(n) n.onclick=function(){ setPick([],'Back to the suggested set'); };
+  if(n) n.onclick=function(){ setPick([],'All channels unticked'); };
   var df=$('csDefault');
   if(df) df.onclick=function(){ setPick(ROOM_COMBO_DEFAULT.slice(),'Suggested set restored'); };
   var r=$('csReset');
@@ -4158,7 +4377,7 @@ function bootUI(){
    loaded for the Detail page.
    ================================================================ */
 
-var CALC={a:null, b:null, k:null, psyK:null, p:101.325};
+var CALC={a:null, b:null, k:null, psyK:null, p:101.325, hours:'all'};
 var calcCharts={};
 
 /* ---- 1. difference between two positions ---------------------------
@@ -4171,7 +4390,7 @@ function diffPairs(a,b){
   var cyc=POS.cycle, out=[];
   if(!cyc) return [];
   var byRound={};
-  S.rows.forEach(function(r){
+  calcRows().forEach(function(r){
     var c=r[cyc], p=r[POS.key];
     if(c==null||p==null) return;
     byRound[c]=byRound[c]||{};
@@ -4237,7 +4456,7 @@ function renderDiff(){
   var h='<tr><th>Channel</th><th>Mean difference</th><th>Min</th><th>Max</th><th>Std dev</th><th>Pairs</th></tr>';
   if(!pairs.length){
     h+='<tr><td colspan="6" style="color:var(--tx3)">No rounds in this period contain both positions.</td></tr>';
-    if(note) note.textContent='Nothing to compare yet — widen the time range on the Detail page.';
+    if(note) note.textContent='Nothing to compare yet — widen the time range on the View graph page.';
   }else{
     var st=statsFor(pairs);
     usable.forEach(function(d){
@@ -4320,14 +4539,14 @@ function psySeries(){
 }
 /* the newest reading that belongs to this position */
 function psyLatest(pair,p){
-  var src=rowsForPos(S.rows,p);
+  var src=rowsForPos(calcRows(),p);
   for(var i=src.length-1;i>=0;i--){
     if(src[i][pair.t]!=null && src[i][pair.rh]!=null) return src[i];
   }
   return S.cur;
 }
 function psyRows(pair,p){
-  var src=rowsForPos(S.rows,p);
+  var src=rowsForPos(calcRows(),p);
   return src.map(function(r){
     var t=r[pair.t], rh=r[pair.rh], o={t:r.t};
     PSY_OUT.forEach(function(x){
@@ -4399,8 +4618,49 @@ function drawCalcChart(id,rows,key,title,dec,zeroLine,multi){
   calcCharts[id]=new Chart(cv,{type:chartKind(),data:{datasets:sets},options:o});
 }
 
+/* ---- hours to include ---------------------------------------------
+   "All day" uses every reading loaded on View graph. "Only while solar is
+   producing" keeps the readings that fall inside the spans when the Deye
+   plant made more than the server's threshold (50 W). */
+var SOLW={key:'', wins:null, busy:false, has:false, thr:50};
+function solarKey(){ return S.rows.length ? S.rows[0].t+'|'+S.rows[S.rows.length-1].t : ''; }
+function calcRows(){
+  if(CALC.hours!=='solar' || !SOLW.wins || SOLW.key!==solarKey()) return S.rows;
+  var w=SOLW.wins, i=0;
+  return S.rows.filter(function(r){
+    while(i<w.length && w[i][1]<r.t) i++;
+    return i<w.length && w[i][0]<=r.t;
+  });
+}
+async function loadSolarWins(){
+  var k=solarKey();
+  if(!k || SOLW.key===k || SOLW.busy || DEMO) return;
+  SOLW.busy=true;
+  try{
+    var x=await fetch(apiBase()+'/api/power/solar-windows?from='+S.rows[0].t+'&to='+S.rows[S.rows.length-1].t,{cache:'no-store'});
+    var d=await x.json();
+    SOLW.wins=d.windows||[]; SOLW.has=!!d.has_data; SOLW.thr=d.threshold_w||50; SOLW.key=k;
+  }catch(e){ SOLW.wins=null; }
+  SOLW.busy=false;
+  renderCalc();
+}
+function renderHours(){
+  var sel=$('calcHours'); if(!sel) return;
+  sel.value=CALC.hours||'all';
+  sel.onchange=function(){ CALC.hours=this.value; save(); renderCalc(); };
+  var note=$('calcHoursNote'); if(!note) return;
+  if(CALC.hours!=='solar'){ note.textContent='Every reading loaded on View graph ('+S.rows.length+').'; return; }
+  if(DEMO){ note.textContent='Solar hours need the live server.'; return; }
+  if(SOLW.key!==solarKey()){ note.textContent='Finding when the solar plant was producing\u2026'; loadSolarWins(); return; }
+  var hrs=SOLW.wins.reduce(function(a,w){ return a+(w[1]-w[0]); },0)/3600e3;
+  var kept=calcRows().length;
+  note.textContent = !SOLW.has ? 'No solar readings for this period, so nothing is counted.'
+    : kept+' of '+S.rows.length+' readings fall in the '+fmt(hrs,1)+' h the solar plant made more than '+SOLW.thr+'\u200aW.';
+}
+
 function renderCalc(){
   if(!ROOM) return;
+  renderHours();
   renderDiff();
   renderPsy();
 }
@@ -4668,7 +4928,7 @@ function alBreachTable(){
   var hd='<tr><th>Channel</th><th>When</th><th>For</th><th>Worst</th></tr>';
   if(!out.length){
     tb.innerHTML=hd+'<tr><td colspan="4" style="color:var(--tx3)">'+
-      (alAnyOn()?'No breaches in the period shown on Detail.':'No limits set yet.')+'</td></tr>';
+      (alAnyOn()?'No breaches in the period shown on View graph.':'No limits set yet.')+'</td></tr>';
     return;
   }
   var h=hd;
@@ -4811,7 +5071,7 @@ function alSuggest(){
     if(did){ r.on=true; n++; }
   });
   alBuildRules(); save(); alRefresh(); rebuildSoon();
-  log('Suggested limits for '+n+' channels from the period on Detail','s');
+  log('Suggested limits for '+n+' channels from the period on View graph','s');
 }
 function alClear(){
   if(!ROOM) return;
@@ -5684,6 +5944,812 @@ async function autoSave(){
   }catch(e){ AUTO.sending=false; autoSay('Not sent — could not reach the server: '+e.message,'err'); }
   autoButtons();
 }
+/* ================= cool room family ================= */
+/* The cool room work has three data sources, split the same way as in
+   Node-RED: the main measuring rig, the Deye solar cell and the CORNTROL cold
+   room, plus "Combine" (a server-side room holding all three). The room
+   dropdown shows only the main rooms; the source is picked on Sensor status,
+   and the Overview shows every source in its own section. */
+var ALLROOMS=[];
+var FAM={rows:{}, cur:{}, last:0, seq:0, sparks:{}, built:''};
+
+function roomById(id){ return ALLROOMS.filter(function(r){ return r.id===id; })[0]; }
+function famRoot(r){
+  r=r||ROOM; if(!r) return null;
+  return (r.parent && roomById(r.parent)) || r;
+}
+function famList(){
+  var root=famRoot();
+  return (root && root.family ? root.family : []).filter(function(f){ return roomById(f.id); });
+}
+function famLabel(id){
+  var f=famList().filter(function(x){ return x.id===id; })[0];
+  return f ? f.label : (roomById(id)||{}).name || id;
+}
+function buildSrcSel(){
+  var wrap=$('srcWrap'), sel=$('srcSel'); if(!sel) return;
+  var list=famList();
+  if(list.length<2){ wrap.style.display='none'; return; }
+  wrap.style.display='';
+  sel.innerHTML=list.map(function(f){
+    return '<option value="'+f.id+'"'+(f.id===ROOM.id?' selected':'')+'>'+esc(f.label)+'</option>';
+  }).join('');
+  sel.value=ROOM.id;
+  sel.onchange=function(){ srcSwitch(this.value); };
+}
+async function srcSwitch(id){
+  if(!ROOM || id===ROOM.id) return;
+  var r=roomById(id); if(!r) return;
+  /* Combine is there to mix sources, so it opens on the combined chart */
+  if(r.id==='coolmix') S.meas='combo';
+  else if(ROOM.id==='coolmix') S.meas='all';
+  await switchRoom(id);
+}
+/* The Overview and Control pages belong to the room as a whole */
+function famPage(page){
+  if(!S.started || !ROOM) return;
+  if((page==='overview'||page==='control') && ROOM.parent) switchRoom(ROOM.parent);
+  if(page==='overview') famLoad(false);
+  var ov=$('ovPower'); if(ov) ov.style.display=(famRoot()&&famRoot().id==='coolroom')?'':'none';
+}
+
+/* ---------- Overview sections for the other sources ---------- */
+function famMembers(){
+  var root=famRoot();
+  return famList().filter(function(f){ return f.id!==root.id && !roomById(f.id).virtual; });
+}
+function famWord(room,k,v){
+  if(v==null||isNaN(v)) return '—';
+  var c=(room.channels||[]).filter(function(x){ return x.key===k; })[0]||{};
+  return v ? (c.on||'On') : (c.off||'Off');
+}
+function famGroups(room){
+  var rows=FAM.rows[room.id]||[], cur=FAM.cur[room.id]||{};
+  return (room.groups||[]).filter(function(g){
+    if(g.diag && !S.diag) return false;
+    return g.series.some(function(s){
+      if(cur[s.k]!=null) return true;
+      for(var i=0;i<rows.length;i++) if(rows[i][s.k]!=null) return true;
+      return false;
+    });
+  });
+}
+async function famLoad(force){
+  var mem=famMembers(), host=$('famSecs');
+  if(!host) return;
+  if(!mem.length || DEMO){ host.innerHTML=''; setFamHead(false); return; }
+  setFamHead(true);
+  if(!force && Date.now()-FAM.last<30e3){ famRender(); return; }
+  FAM.last=Date.now();
+  var seq=++FAM.seq, now=Date.now();
+  await Promise.all(mem.map(async function(f){
+    try{
+      var a=await fetch(apiBase()+'/api/latest?room='+f.id,{cache:'no-store'}).then(function(x){return x.json();});
+      var b=await fetch(apiBase()+'/api/readings?room='+f.id+'&from='+(now-6*3600e3)+'&to='+now+'&max=400',{cache:'no-store'}).then(function(x){return x.json();});
+      FAM.cur[f.id]=a.reading||{};
+      FAM.rows[f.id]=b.readings||[];
+    }catch(e){ FAM.cur[f.id]=FAM.cur[f.id]||{}; FAM.rows[f.id]=FAM.rows[f.id]||[]; }
+  }));
+  if(seq!==FAM.seq) return;
+  famRender();
+}
+function setFamHead(on){
+  var h=$('famMainHead'); if(h) h.style.display=on?'':'none';
+  if(on && h) h.querySelector('span').textContent=famLabel(famRoot().id);
+}
+function famAge(t){
+  if(!t) return 'no readings yet';
+  return 'last reading '+fmtT(t)+', '+ago(t);
+}
+function famRender(){
+  var host=$('famSecs'); if(!host) return;
+  var mem=famMembers();
+  var key=mem.map(function(f){
+    return f.id+':'+famGroups(roomById(f.id)).map(function(g){return g.id;}).join(',');
+  }).join('|')+'|'+(S.diag?'d':'n');
+  if(FAM.built!==key){
+    Object.keys(FAM.sparks).forEach(function(k){ try{FAM.sparks[k].destroy();}catch(e){} });
+    FAM.sparks={};
+    host.innerHTML=mem.map(function(f){
+      var room=roomById(f.id), gs=famGroups(room);
+      return '<div class="famhead"><span>'+esc(f.label)+'</span><small id="fa-'+f.id+'"></small></div>'+
+        (gs.length ? '<div class="tiles">'+gs.map(function(g){
+          var id=f.id+'-'+g.id;
+          return '<button class="tile '+g.cls+'" data-fsrc="'+f.id+'" data-fg="'+g.id+'">'+
+            '<div class="tile-top"><span class="tile-ic"><svg class="ic"><use href="#'+g.icon+'"/></svg></span>'+
+            '<span class="nm">'+esc(g.title)+'</span><span class="delta">'+esc(g.unit||'')+'</span></div>'+
+            '<div class="vals n'+Math.min(6,g.series.length)+'">'+
+              g.series.map(function(sr,i){
+                return '<div class="vcol"><div class="vk">'+esc(sr.label)+'</div>'+
+                       '<div class="vv" id="fv-'+id+'-'+i+'">—</div></div>';
+              }).join('')+'</div>'+
+            '<div class="tspark"><canvas id="fs-'+id+'"></canvas></div>'+
+            '<div class="tile-f">last 6 hours<span class="go">Open'+
+            '<svg class="ic sm" style="width:14px;height:14px"><use href="#i-arrow"/></svg></span></div></button>';
+        }).join('')+'</div>'
+        : '<div class="card pad note" style="margin-bottom:16px">No readings from this source yet.</div>');
+    }).join('');
+    FAM.built=key;
+    Array.prototype.forEach.call(host.querySelectorAll('[data-fsrc]'),function(b){
+      b.onclick=async function(){
+        S.meas=b.dataset.fg; S.zoomed=false;
+        go('detail');
+        await switchRoom(b.dataset.fsrc);
+        chipSet('measChips','m',S.meas); buildCharts(); save(); refresh();
+      };
+    });
+  }
+  var hi=Date.now(), lo=hi-6*3600e3;
+  mem.forEach(function(f){
+    var room=roomById(f.id), cur=FAM.cur[f.id]||{}, rows=FAM.rows[f.id]||[];
+    setTx('fa-'+f.id, famAge(cur.t));
+    famGroups(room).forEach(function(g){
+      var id=f.id+'-'+g.id;
+      g.series.forEach(function(sr,i){
+        var e=$('fv-'+id+'-'+i); if(!e) return;
+        e.innerHTML=g.state ? famWord(room,sr.k,cur[sr.k]) : fmt(cur[sr.k],g.dec)+'<u>'+(g.unit||'')+'</u>';
+      });
+      var cv=$('fs-'+id); if(!cv||typeof Chart==='undefined') return;
+      if(!FAM.sparks[id]){
+        FAM.sparks[id]=new Chart(cv,{type:'line',
+          data:{datasets:g.series.map(function(sr,i){
+            return {data:[],borderColor:serColor(i),borderWidth:1.8,pointRadius:0,tension:.35,fill:false,
+                    stepped:!!g.state};
+          })},
+          options:{responsive:true,maintainAspectRatio:false,animation:false,
+            plugins:{legend:{display:false},tooltip:{enabled:false},
+                     zoom:{zoom:{wheel:{enabled:false}},pan:{enabled:false}}},
+            scales:{x:{type:'linear',display:false},y:{display:false}}}});
+      }
+      var c=FAM.sparks[id];
+      c.options.scales.x.min=lo; c.options.scales.x.max=hi;
+      g.series.forEach(function(sr,i){
+        /* on/off lanes are stacked so several switches stay readable */
+        if(c.data.datasets[i]) c.data.datasets[i].data=rows.filter(function(r){ return r[sr.k]!=null; })
+          .map(function(r){ return {x:r.t, y:g.state ? r[sr.k]*0.8+i*1.1 : r[sr.k]}; });
+      });
+      c.update('none');
+    });
+  });
+}
+/* ================= power ================= */
+/* The Power page and the Overview "Power consumption" card. Both read
+   /api/power/summary, which turns the logged power readings (Deye solar,
+   CORNTROL cold room, cool room energy meter) into kWh per source. Neither
+   depends on the room picked in the room dropdown. */
+var PW={period:'today', ovPeriod:'today', from:'', to:'', date:'live', span:'24h', fh:0, th:24, shift:0, hours:'all', inst:'2026-11-16', mincov:'0.9', btopic:'plant_load', bkey:'', cmpFrom:'', cmpTo:'', baseFrom:'', baseTo:'', bmode:'auto', manual:{}, stFrom:'', stTo:'',
+        sum:null, ov:null,
+        charts:{}, seq:0, ovSeq:0, lastPage:0, lastOv:0};
+var PW_KEY='coolroom_power_v1';
+/* a fixed colour per source (light theme, dark theme), so a source keeps
+   its colour everywhere and no two sources share one */
+var PW_SRC={
+  solar_gen:{c:['#d08a00','#f2b544'], short:'Solar generated'},
+  plant_load:{c:['#4a4f8c','#a3a8e8'], short:'Plant load'},
+  grid_buy:{c:['#c8423b','#f07c74'], short:'Bought from grid'},
+  grid_sell:{c:['#1f8f6a','#5fd4a8'], short:'Fed into grid'},
+  batt_chg:{c:['#8a4fc2','#c79af0'], short:'Battery charge'},
+  batt_dis:{c:['#b0549a','#e59ad0'], short:'Battery discharge'},
+  corntrol:{c:['#1d7fbf','#6cc0f2'], short:'Cold room (CORNTROL)'},
+  coolroom:{c:['#2e9a4c','#7fd896'], short:'Cool room'}
+};
+function pwDark(){
+  var h=String(TH.panel||'#ffffff').replace('#','');
+  if(h.length!==6) return false;
+  var r=parseInt(h.substr(0,2),16), g=parseInt(h.substr(2,2),16), b=parseInt(h.substr(4,2),16);
+  return (0.299*r+0.587*g+0.114*b)<128;
+}
+var PW_OV=['solar_gen','plant_load','grid_buy','corntrol','coolroom'];
+
+function pwColor(id){ var s=PW_SRC[id]; return s?s.c[pwDark()?1:0]:TH.accent; }
+function pwLoad(){
+  try{
+    var o=JSON.parse(localStorage.getItem(PW_KEY)||'{}');
+    if(o.manual && typeof o.manual==='object') PW.manual=o.manual;
+    ['period','ovPeriod','from','to','date','span','hours','inst','mincov','btopic','cmpFrom','cmpTo','baseFrom','baseTo','bmode','stFrom','stTo'].forEach(function(k){ if(typeof o[k]==='string') PW[k]=o[k]; });
+    if(typeof o.fh==='number') PW.fh=o.fh; if(typeof o.th==='number') PW.th=o.th;
+  }catch(e){}
+}
+function pwSave(){
+  try{ localStorage.setItem(PW_KEY,JSON.stringify({period:PW.period,ovPeriod:PW.ovPeriod,from:PW.from,to:PW.to,
+                                                 date:PW.date,span:PW.span,fh:PW.fh,th:PW.th,hours:PW.hours,
+                                                 inst:PW.inst,mincov:PW.mincov,btopic:PW.btopic,cmpFrom:PW.cmpFrom,cmpTo:PW.cmpTo,baseFrom:PW.baseFrom,baseTo:PW.baseTo,bmode:PW.bmode,manual:PW.manual,stFrom:PW.stFrom,stTo:PW.stTo})); }catch(e){}
+}
+function pwDay0(d){ var x=new Date(d); x.setHours(0,0,0,0); return x; }
+function pwRange(p){
+  var now=new Date(), d0=pwDay0(now), D=86400e3, f, t, label;
+  if(p==='yesterday'){ t=d0.getTime(); f=new Date(d0); f.setDate(f.getDate()-1); f=f.getTime(); label='yesterday'; }
+  else if(p==='7d'){ t=now.getTime(); f=t-7*D; label='the last 7 days'; }
+  else if(p==='30d'){ t=now.getTime(); f=t-30*D; label='the last 30 days'; }
+  else if(p==='month'){ f=new Date(now.getFullYear(),now.getMonth(),1).getTime(); t=now.getTime(); label='this month'; }
+  else if(p==='lastmonth'){ f=new Date(now.getFullYear(),now.getMonth()-1,1).getTime();
+                            t=new Date(now.getFullYear(),now.getMonth(),1).getTime(); label='last month'; }
+  else if(p==='custom' && PW.from && PW.to){
+    var a=PW.from.split('-'), b=PW.to.split('-');
+    f=new Date(+a[0],+a[1]-1,+a[2]).getTime(); t=new Date(+b[0],+b[1]-1,+b[2]+1).getTime();
+    if(t<f){ var z=f; f=t-D; t=z+D; }
+    label=(PW.from===PW.to)?PW.from:PW.from+' until '+PW.to;
+  }
+  else { f=d0.getTime(); t=now.getTime(); label='today'; }
+  return {from:f,to:Math.min(t,now.getTime()),label:label};
+}
+/* The Power page window, chosen the same way as on the graphs: a rolling
+   range up to now, one day with its hours, or several whole days. Earlier /
+   Later move the window back and forth by its own length. */
+function pwPageRange(){
+  var D=86400e3, f, t, label;
+  if(PW.date==='live'){
+    var sp=SPANS.filter(function(x){ return x.id===PW.span; })[0]||SPANS[6];
+    var ms=sp.ms||30*D;
+    t=Date.now()-PW.shift*ms; f=t-ms;
+    label=PW.shift?'the '+sp.label.toLowerCase().replace('last ','')+' ending '+fmtDT(t,false):sp.label.toLowerCase();
+  } else if(PW.date==='multi'){
+    var a=(PW.from||fmtDate(new Date())).split('-'), b=(PW.to||PW.from||fmtDate(new Date())).split('-');
+    f=new Date(+a[0],+a[1]-1,+a[2]).getTime(); t=new Date(+b[0],+b[1]-1,+b[2]+1).getTime();
+    if(t<=f){ var z=f; f=t-D; t=z+D; }
+    label=PW.from+' to '+PW.to;
+  } else {
+    var p=PW.date.split('-');
+    f=new Date(+p[0],+p[1]-1,+p[2],PW.fh,0,0,0).getTime();
+    t=new Date(+p[0],+p[1]-1,+p[2],0,0,0,0); t.setHours(t.getHours()+PW.th); t=t.getTime();
+    if(t<=f) t=f+3600e3;
+    label=PW.date+' '+pad(PW.fh)+':00\u2013'+pad(PW.th)+':00';
+  }
+  return {from:f,to:Math.min(t,Date.now()),label:label};
+}
+async function pwFetch(r,hours){
+  if(DEMO) throw new Error('demo');
+  var x=await fetch(apiBase()+'/api/power/summary?from='+Math.round(r.from)+'&to='+Math.round(r.to)+(hours==='solar'?'&hours=solar':''),{cache:'no-store'});
+  if(!x.ok) throw new Error('HTTP '+x.status);
+  return x.json();
+}
+async function pwRows(room,r,max){
+  if(DEMO) return [];
+  var x=await fetch(apiBase()+'/api/readings?room='+room+'&from='+Math.round(r.from)+'&to='+Math.round(r.to)+'&max='+(max||1500),{cache:'no-store'});
+  if(!x.ok) return [];
+  var d=await x.json();
+  return d.readings||[];
+}
+function pwSrc(sum,id){ return sum?(sum.sources||[]).filter(function(s){return s.id===id;})[0]:null; }
+function pwCov(c){
+  var p=Math.round((c||0)*100);
+  return '<span class="pwcov'+(p<50?' low':p<90?' mid':'')+'" title="Share of the period with readings">'+p+' %</span>';
+}
+function pwKwh(v){ return v==null?'—':(v>=100?fmt(v,0):v>=10?fmt(v,1):fmt(v,2)); }
+function pwNoFeed(msg){
+  return '<div class="note">'+msg+'</div>';
+}
+
+/* ---------- Overview card ---------- */
+async function ovPwLoad(force){
+  var host=$('ovPwList'); if(!host) return;
+  if(!force && Date.now()-PW.lastOv<55e3 && PW.ov) return;
+  PW.lastOv=Date.now();
+  var r=pwRange(PW.ovPeriod), seq=++PW.ovSeq, sum;
+  try{ sum=await pwFetch(r); }
+  catch(e){
+    if(seq!==PW.ovSeq) return;
+    host.innerHTML=pwNoFeed(DEMO?'Power figures need the live server.':'Cannot reach the power summary on the server ('+esc(e.message)+').');
+    setTx('ovPwNote',''); return;
+  }
+  if(seq!==PW.ovSeq) return;
+  PW.ov=sum;
+  var rows=PW_OV.map(function(id){ return pwSrc(sum,id); }).filter(Boolean);
+  var any=rows.some(function(s){ return s.points>0; });
+  if(!any){
+    host.innerHTML=pwNoFeed('No power readings for '+r.label+' yet. The server logs the solar and cold room feeds from the moment it is updated, so history starts then.');
+    setTx('ovPwNote',''); return;
+  }
+  host.innerHTML=rows.map(function(s){
+    var none=!s.points, extra='';
+    if(s.id==='corntrol' && s.compressor_on!=null) extra='compressor on '+fmt(s.compressor_on*100,0)+' % of the time';
+    if(s.cover<0.9 && !none) extra=(extra?extra+' · ':'')+'readings cover '+fmt(s.cover*100,0)+' %';
+    return '<div class="pwrow"><i style="background:'+pwColor(s.id)+'"></i>'+
+      '<span>'+esc((PW_SRC[s.id]||{}).short||s.label)+(none?'<small>no readings</small>':extra?'<small>'+extra+'</small>':'')+'</span>'+
+      '<b>'+(none?'—':pwKwh(s.kwh)+'<u>kWh</u>')+'</b></div>';
+  }).join('');
+  setTx('ovPwNote','Estimated from the power readings for '+r.label+'.');
+}
+
+/* ---------- Power page ---------- */
+function pwAge(ms,now,limit){
+  if(!ms) return '<small class="age old">no reading</small>';
+  var s=Math.max(0,(now-ms)/1000), txt;
+  txt = s<90 ? Math.round(s)+' s ago' : s<5400 ? Math.round(s/60)+' min ago' :
+        s<172800 ? Math.round(s/3600)+' h ago' : fmtDT(ms,false);
+  return '<small class="age'+(s>limit?' old':'')+'">'+txt+'</small>';
+}
+function pwTile(label,val,dec,unit,small){
+  return '<div class="reptile"><span>'+label+'</span><b>'+(val==null?'—':fmt(val,dec))+
+         (val==null||!unit?'':'<u>'+unit+'</u>')+'</b>'+(small||'')+'</div>';
+}
+function pwRenderNow(sum){
+  var n=sum.now||{}, now=sum.server_time||Date.now(), h='';
+  var so=n.solar, cn=n.corntrol, cr=n.coolroom;
+  if(so){
+    var a=pwAge(so.t,now,900);
+    h+=pwTile('Solar now',so.generationPower,0,'W',a);
+    h+=pwTile('Plant load now',so.consumptionPower,0,'W',a);
+    var buyNow=so.purchasePower!=null?so.purchasePower:so.wirePower;
+    if(buyNow!=null) h+=pwTile('From grid now',buyNow,0,'W',a);
+    else if(so.gridPower!=null) h+=pwTile('Grid now',so.gridPower,0,'W',a);
+    if(so.batterySOC!=null) h+=pwTile('Battery level',so.batterySOC,0,'%',a);
+  } else h+=pwTile('Solar now',null,0,'','<small class="age old">no readings yet</small>');
+  if(cn){
+    var st=[];
+    if(cn.compressor!=null) st.push('compressor '+(cn.compressor?'on':'off'));
+    if(cn.insideTemp!=null) st.push(fmt(cn.insideTemp,1)+' °C inside');
+    h+=pwTile('Cold room (CORNTROL)',cn.power,0,'W',
+      (st.length?'<small>'+st.join(' · ')+'</small>':'')+pwAge(cn.t,now,300));
+  } else h+=pwTile('Cold room (CORNTROL)',null,0,'','<small class="age old">no readings yet</small>');
+  if(cr && cr.watt!=null) h+=pwTile('Cool room',cr.watt,0,'W',pwAge(cr.t,now,300));
+  $('pwNow').innerHTML=h;
+}
+function pwRenderTiles(sum,r){
+  var g=pwSrc(sum,'solar_gen'), l=pwSrc(sum,'plant_load'), b=pwSrc(sum,'grid_buy'),
+      c=pwSrc(sum,'corntrol'), k=pwSrc(sum,'coolroom'), h='';
+  var days=(r.to-r.from)/86400e3;
+  function kt(label,s,small){
+    if(!s||!s.points) return pwTile(label,null,0,'','<small>no readings</small>');
+    var bv=PW.hours!=='solar'?pwBaseFor(s.id):null;
+    if(bv && s.cover>=0.9){
+      var pct=(s.kwh-bv*days)/(bv*days)*100, use=s.kind!=='gen';
+      var col=Math.abs(pct)<1?'var(--tx3)':((use?pct<0:pct>0)?'var(--ok)':'var(--err)');
+      small=(small||'')+'<small style="color:'+col+';font-weight:700">'+(pct>0?'+':'')+fmt(pct,1)+'\u200a% vs baseline ('+pwKwh(bv)+' kWh/day'+(Math.abs(days-1)>0.05?' \u00d7 '+fmt(days,1)+' d':'')+')</small>';
+    }
+    return pwTile(label,s.kwh,s.kwh>=100?0:s.kwh>=10?1:2,'kWh',small||'');
+  }
+  h+=kt('Solar generated',g, g&&g.peak_w!=null?'<small>peak '+fmt(g.peak_w,0)+' W</small>':'');
+  h+=kt('Plant load',l);
+  h+=kt('Bought from grid',b);
+  if(l&&l.points&&b&&b.points&&l.kwh>0)
+    h+=pwTile('Load not from grid',Math.max(0,Math.min(100,(1-b.kwh/l.kwh)*100)),0,'%','<small>solar and battery share</small>');
+  h+=kt('Cold room (CORNTROL)',c, c&&c.compressor_on!=null?'<small>compressor on '+fmt(c.compressor_on*100,0)+' %</small>':'');
+  h+=kt('Cool room',k, k&&k.meter_kwh!=null?'<small>meter counter: '+pwKwh(k.meter_kwh)+' kWh</small>':'');
+  $('pwTiles').innerHTML=h;
+}
+function pwBaseFor(id){
+  if(!PW_BASE||!PW_BASE.sources) return null;
+  if(PW.bmode==='manual'){ var m=parseFloat(PW.manual[id]); if(isFinite(m)&&m>0) return m; }
+  var s=PW_BASE.sources.filter(function(x){return x.id===id;})[0];
+  return s&&s.base.avg!=null ? s.base.avg : null;
+}
+function pwVs(kwh,base,kind){
+  if(base==null||kwh==null||!base) return '<td>\u2014</td><td>\u2014</td>';
+  var pct=(kwh-base)/base*100, use=kind==='use'||kind==='grid';
+  var col=Math.abs(pct)<1?'var(--tx3)':((use?pct<0:pct>0)?'var(--ok)':'var(--err)');
+  return '<td>'+pwKwh(base)+(arguments[3]!=null?'<br><small style="color:var(--tx3)">'+pwKwh(arguments[3])+' kWh/day</small>':'')+'</td><td style="color:'+col+';font-weight:700">'+(pct>0?'+':'')+fmt(pct,1)+'\u200a%</td>';
+}
+function pwRenderTable(sum,r){
+  /* baseline for this period = baseline kWh/day x days in the period; only
+     meaningful for whole-day energy, so not in the solar-hours mode */
+  var days=(r.to-r.from)/86400e3, withBase=PW.hours!=='solar' && PW_BASE;
+  var h='<tr><th>Source</th><th>Energy (kWh)</th><th>Average (W)</th><th>Peak (W)</th><th>Coverage</th>'+
+        (withBase?'<th>Baseline (kWh)</th><th>vs baseline</th>':'')+'</tr>';
+  (sum.sources||[]).forEach(function(s){
+    if(!s.points && (s.id==='batt_chg'||s.id==='batt_dis'||s.id==='grid_sell')) return;
+    var bv=pwBaseFor(s.id), bp=bv==null?null:bv*days;
+    h+='<tr><td><span style="display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:8px;background:'+
+       pwColor(s.id)+'"></span>'+esc(s.label)+'</td>'+
+       (s.points ? '<td>'+pwKwh(s.kwh)+'</td><td>'+fmt(s.avg_w,0)+'</td><td>'+fmt(s.peak_w,0)+'</td><td>'+pwCov(s.cover)+'</td>'+
+                   (withBase ? (s.cover>=0.9 ? pwVs(s.kwh,bp,s.kind,bv) : '<td>'+(bp==null?'\u2014':pwKwh(bp)+'<br><small style="color:var(--tx3)">'+pwKwh(bv)+' kWh/day</small>')+'</td><td style="color:var(--tx3)">not whole</td>') : '')
+                 : '<td colspan="'+(withBase?6:4)+'" style="color:var(--tx3);font-weight:500">no readings in this period</td>')+'</tr>';
+  });
+  $('pwTable').innerHTML=h;
+  var f=sum.feeds;
+  setTx('pwNote',(withBase?'Baseline = the average whole day before '+PW_BASE.install+' \u00d7 '+fmt(days,2)+' days in this period. ':'')+(sum.hours==='solar'?'Counting only the '+fmt(sum.solar_hours,1)+' h when the solar plant was producing (over 50\u200aW); coverage is out of those hours. ':'')+'Period: '+r.label+' ('+fmtDT(sum.from,false)+' to '+fmtDT(sum.to,false)+'). '+
+    'Gaps longer than 15 min (solar) or 5 min (cold room, cool room) count as no data, not as zero. '+
+    (f ? 'Feed connection: '+(f.connected?'live':'down'+(f.error?' ('+f.error+')':''))+'.' : ''));
+}
+function pwKill(id){ if(PW.charts[id]){ try{PW.charts[id].destroy();}catch(e){} delete PW.charts[id]; } }
+function pwTickFmt(span){
+  return function(v){
+    var d=new Date(v);
+    return span>2*86400e3 ? pad(d.getDate())+'/'+pad(d.getMonth()+1)+(span<12*86400e3?' '+pad(d.getHours())+'h':'')
+                          : pad(d.getHours())+':'+pad(d.getMinutes());
+  };
+}
+function pwLineOpts(title,unit,dec,r){
+  var o=chartOpts({id:'pw',dec:dec,unit:unit,title:title});
+  /* zoom and pan exactly as on View graph: wheel (with Ctrl if so set),
+     pinch, Shift+drag to box-zoom, drag to pan; both charts move together */
+  o.plugins.zoom={
+    limits:{x:{minRange:60000}},
+    pan:{enabled:true,mode:'x',onPanComplete:function(c){pwAfterZoom(c.chart);}},
+    zoom:{wheel:{enabled:CH.wheel!=='off',speed:0.12,modifierKey:(CH.wheel==='ctrl'?'ctrl':undefined)},
+          pinch:{enabled:true},
+          drag:{enabled:true,modifierKey:'shift',backgroundColor:hexA(TH.accent,0.15),borderColor:TH.accent,borderWidth:1},
+          mode:'x',onZoomComplete:function(c){pwAfterZoom(c.chart);}}};
+  o.plugins.legend={display:true,position:'top',align:'end',
+    labels:{boxWidth:11,boxHeight:11,usePointStyle:true,pointStyle:'line',
+            color:TH.tx2,font:{size:10.5*CH.fsk,weight:'600'},padding:10}};
+  o.plugins.tooltip.callbacks.title=function(i){ return i.length?fmtDT(i[0].parsed.x,false):''; };
+  o.scales.x.min=r.from; o.scales.x.max=r.to;
+  o.scales.x.ticks.callback=pwTickFmt(r.to-r.from);
+  o.scales.y.beginAtZero=true;
+  return o;
+}
+function pwAfterZoom(chart){
+  if(PW.zsync) return;
+  PW.zsync=true;
+  var lo=chart.scales.x.min, hi=chart.scales.x.max, f=pwTickFmt(hi-lo);
+  ['line','soc'].forEach(function(k){
+    var c=PW.charts[k]; if(!c) return;
+    c.options.scales.x.min=lo; c.options.scales.x.max=hi; c.options.scales.x.ticks.callback=f;
+    c.update('none');
+  });
+  PW.zsync=false; PW.zoomed=true;
+  var b=$('pwReset'); if(b) b.style.display='';
+  /* fetch the zoomed span again so it is drawn at full detail */
+  clearTimeout(PW.ztimer);
+  PW.ztimer=setTimeout(function(){ pwDetail({from:lo,to:hi}); },450);
+}
+async function pwDetail(r){
+  var seq=++PW.zseq;
+  var so=await pwRows('solar',r,1500), cn=await pwRows('corntrol',r,1500), cr=await pwRows('coolroom',r,1500);
+  if(seq!==PW.zseq || !PW.zoomed) return;
+  pwFill(so,cn,cr);
+}
+function pwResetZoom(){
+  PW.zoomed=false; PW.zseq++; clearTimeout(PW.ztimer);
+  var b=$('pwReset'); if(b) b.style.display='none';
+  pwShow(true);
+}
+function pwSet(label,color,pts){
+  return {label:label,data:pts,borderColor:color,backgroundColor:color+'22',borderWidth:1.8,
+          pointRadius:0,pointHoverRadius:3,tension:.25,fill:false,spanGaps:false};
+}
+/* break a line where readings stop, so a gap is not drawn as a straight ramp */
+function pwPts(rows,key,gapMs){
+  var out=[], last=null;
+  /* the server thins long periods, which spreads readings further apart
+     than the feed's own gap; allow for that before calling it a gap */
+  if(rows.length>1) gapMs=Math.max(gapMs,3*(rows[rows.length-1].t-rows[0].t)/rows.length);
+  rows.forEach(function(x){
+    if(x[key]==null) return;
+    if(last!=null && x.t-last>gapMs) out.push({x:last+1,y:null});
+    out.push({x:x.t,y:x[key]}); last=x.t;
+  });
+  return out;
+}
+var PW_LINES=[];
+function pwLineSets(so,cn,cr){
+  var sets=[];
+  [['solar_gen','Solar','generationPower',so,900e3],['plant_load','Plant load','consumptionPower',so,900e3],
+   ['grid_buy','From grid','_gridBuy',so,900e3],['corntrol','Cold room','power',cn,300e3],
+   ['coolroom','Cool room','watt',cr,300e3]].forEach(function(a){
+    var p=pwPts(a[3]||[],a[2],a[4]);
+    if(p.some(function(q){return q.y!=null;})) sets.push(pwSet(a[1],pwColor(a[0]),p));
+  });
+  return sets;
+}
+function pwFill(so,cn,cr){
+  pwGrid(so);
+  var c=PW.charts.line;
+  if(c){
+    var fresh=pwLineSets(so,cn,cr), byL={};
+    fresh.forEach(function(d){ byL[d.label]=d.data; });
+    c.data.datasets.forEach(function(d){ if(byL[d.label]) d.data=byL[d.label]; });
+    c.update('none');
+  }
+  var s=PW.charts.soc;
+  if(s && s.data.datasets[0]){ s.data.datasets[0].data=pwPts(so||[],'batterySOC',900e3); s.update('none'); }
+}
+function pwGrid(rows){
+  /* grid import: purchasePower when the plant reports it, else wirePower */
+  (rows||[]).forEach(function(x){ x._gridBuy = x.purchasePower!=null ? x.purchasePower : x.wirePower; });
+  return rows;
+}
+function pwDrawLine(r,so,cn,cr){
+  pwGrid(so);
+  pwKill('line');
+  var cv=$('pwLine'); if(!cv||typeof Chart==='undefined') return;
+  PW.charts.line=new Chart(cv,{type:'line',data:{datasets:pwLineSets(so,cn,cr)},options:pwLineOpts('Power','W',0,r)});
+}
+function pwDrawSoc(r,so){
+  pwKill('soc');
+  var cv=$('pwSoc'); if(!cv||typeof Chart==='undefined') return;
+  var p=pwPts(so||[],'batterySOC',900e3), has=p.some(function(q){return q.y!=null;});
+  setTx('pwSocNote',has?'':'The inverter reports no battery level for this period.');
+  var o=pwLineOpts('Battery','%',0,r); o.scales.y.max=100; o.plugins.legend.display=false;
+  PW.charts.soc=new Chart(cv,{type:'line',data:{datasets:has?[pwSet('Battery level',pwColor('batt_chg'),p)]:[]},options:o});
+}
+function pwDrawDays(sum){
+  pwKill('days');
+  var cv=$('pwDays'); if(!cv||typeof Chart==='undefined') return;
+  var days=sum.days||[];
+  var labels=days.map(function(d){ var p=d.day.split('-'); return p[2]+'/'+p[1]; });
+  var sets=[];
+  PW_OV.forEach(function(id){
+    var vals=days.map(function(d){ var v=d.kwh[id]; return v==null?null:v; });
+    if(!vals.some(function(v){return v;})) return;
+    var c=pwColor(id);
+    sets.push({label:PW_SRC[id].short,data:vals,backgroundColor:c+'cc',borderColor:c,borderWidth:1,
+               borderRadius:3,maxBarThickness:22});
+  });
+  PW.charts.days=new Chart(cv,{type:'bar',data:{labels:labels,datasets:sets},options:{
+    responsive:true,maintainAspectRatio:false,animation:false,
+    interaction:{mode:'index',intersect:false},
+    plugins:{legend:{display:true,position:'top',align:'end',
+               labels:{boxWidth:11,boxHeight:11,color:TH.tx2,font:{size:10.5*CH.fsk,weight:'600'},padding:10}},
+             tooltip:{backgroundColor:TH.panel2,borderColor:TH.line,borderWidth:1,titleColor:TH.tx2,bodyColor:TH.tx,
+                      padding:10,callbacks:{label:function(c){return c.dataset.label+': '+pwKwh(c.parsed.y)+' kWh';}}}},
+    scales:{x:{grid:{display:false},ticks:{color:TH.tick,font:axisFont(),maxRotation:0,autoSkip:true}},
+            y:{beginAtZero:true,grid:{color:gridClr('y')},ticks:{color:TH.tick,font:axisFont()},
+               title:{display:true,text:'Energy (kWh)',color:TH.tick,font:titleFont()}}}}});
+}
+async function pwShow(force){
+  if(!$('v-power')) return;
+  if(!force && Date.now()-PW.lastPage<55e3 && PW.sum) return;
+  PW.lastPage=Date.now();
+  PW.zoomed=false; PW.zseq=(PW.zseq||0)+1;
+  var rb=$('pwReset'); if(rb) rb.style.display='none';
+  var r=pwPageRange(), seq=++PW.seq, sum;
+  $('pwPill').textContent='Loading…';
+  try{ sum=await pwFetch(r,PW.hours); }
+  catch(e){
+    if(seq!==PW.seq) return;
+    $('pwPill').textContent=DEMO?'Demo':'Offline';
+    $('pwNow').innerHTML=pwNoFeed(DEMO?'Power figures need the live server.':'Cannot reach the power summary on the server ('+esc(e.message)+').');
+    $('pwTiles').innerHTML=''; $('pwTable').innerHTML=''; setTx('pwNote','');
+    return;
+  }
+  if(seq!==PW.seq) return;
+  PW.sum=sum;
+  if(!PW_BASE) await pwBaseline(false);
+  pwRenderNow(sum); pwRenderTiles(sum,r); pwRenderTable(sum,r); pwDrawDays(sum);
+  $('pwPill').textContent='Updated '+fmtT(Date.now(),false);
+  var so=await pwRows('solar',r,1500), cn=await pwRows('corntrol',r,1500), cr=await pwRows('coolroom',r,1500);
+  if(seq!==PW.seq) return;
+  pwDrawLine(r,so,cn,cr); pwDrawSoc(r,so);
+  pwBaseline(false);
+}
+function pwBuildDate(){
+  var sel=$('pwDate'), today=new Date(), h='<option value="live">Live (rolling)</option>';
+  /* a day picked from the calendar that is older than the list still gets an entry */
+  if(/^\d{4}-\d{2}-\d{2}$/.test(PW.date) && (today-new Date(PW.date))/86400e3>61)
+    h+='<option value="'+PW.date+'">'+PW.date+'</option>';
+  for(var i=0;i<62;i++){
+    var d=new Date(today); d.setDate(d.getDate()-i); var k=fmtDate(d);
+    h+='<option value="'+k+'">'+k+(i===0?' (today)':i===1?' (yesterday)':'')+'</option>';
+  }
+  h+='<option value="multi">Choose dates (From \u2192 Until)</option>';
+  sel.innerHTML=h;
+  sel.value=PW.date; if(sel.value!==PW.date){ PW.date='live'; sel.value='live'; }
+}
+/* date boxes: wait until the user has finished typing or picking (a pause,
+   Enter or leaving the box) before reloading, and never rewrite the box
+   that is being edited -- otherwise each typed digit reloads the page and
+   the half-typed date gets replaced */
+function pwDateIn(id,fn){
+  var e=$(id), tm=null; if(!e) return;
+  var go=function(){ clearTimeout(tm); tm=null;
+    if(e.value && e.value.slice(0,4)<'2020') return;
+    fn(); };
+  e.onchange=function(){ clearTimeout(tm); tm=setTimeout(go,900); };
+  e.onblur=function(){ if(tm) go(); };
+  e.onkeydown=function(ev){ if(ev.key==='Enter'){ ev.preventDefault(); go(); } };
+}
+function pwSetDate(id,v){ var e=$(id); if(e && document.activeElement!==e) e.value=v; }
+function pwSyncUI(){
+  var live=PW.date==='live', multi=PW.date==='multi', day=!live&&!multi;
+  $('pwSpanW').style.display=live?'':'none';
+  $('pwFromHW').style.display=day?'':'none'; $('pwToHW').style.display=day?'':'none';
+  if(multi && !PW.from){ var d=new Date(); PW.to=fmtDate(d); d.setDate(d.getDate()-6); PW.from=fmtDate(d); }
+  /* the two calendars always show the days the page is covering */
+  if(multi){ pwSetDate('pwFrom',PW.from); pwSetDate('pwTo',PW.to); }
+  else {
+    var r=pwPageRange();
+    pwSetDate('pwFrom',fmtDate(new Date(r.from)));
+    pwSetDate('pwTo',fmtDate(new Date(Math.max(r.from, r.to-1))));
+  }
+  $('pwFrom').max=$('pwTo').max=fmtDate(new Date());
+  $('pwHours').value=PW.hours;
+  $('pwSpan').value=PW.span; $('pwFromH').value=PW.fh; $('pwToH').value=PW.th;
+  $('pwNext').disabled = live ? PW.shift<=0 : false;
+}
+function pwMove(dir){
+  var D=86400e3;
+  if(PW.date==='live'){ PW.shift=Math.max(0,PW.shift-dir); }
+  else if(PW.date==='multi'){
+    var a=new Date(PW.from), b=new Date(PW.to), n=Math.round((b-a)/D)+1;
+    function sh(s){ var p=s.split('-'), d=new Date(+p[0],+p[1]-1,+p[2]+dir*n); return fmtDate(d); }
+    PW.from=sh(PW.from); PW.to=sh(PW.to);
+  } else {
+    var p=PW.date.split('-'), d=new Date(+p[0],+p[1]-1,+p[2]+dir);
+    if(d.getTime()>Date.now()) return;
+    PW.date=fmtDate(d); pwBuildDate();
+  }
+  pwSyncUI(); pwSave(); pwShow(true);
+}
+function wirePower(){
+  pwLoad();
+  var ov=$('ovPwPeriod');
+  if(!$('pwDate')) return;
+  SPANS.forEach(function(sp){ if(sp.ms){ var o=el('option',null,sp.label); o.value=sp.id; $('pwSpan').appendChild(o); } });
+  for(var h=0;h<=24;h++){
+    var a=el('option',null,pad(h)+':00'); a.value=h; $('pwFromH').appendChild(a);
+    var b=el('option',null,pad(h)+':00'); b.value=h; $('pwToH').appendChild(b);
+  }
+  pwBuildDate(); pwSyncUI(); wireBaseline();
+  ov.value=PW.ovPeriod; if(ov.value!==PW.ovPeriod){ PW.ovPeriod='today'; ov.value='today'; }
+  $('pwDate').onchange=function(){ PW.date=this.value; PW.shift=0; pwSyncUI(); pwSave(); pwShow(true); };
+  $('pwSpan').onchange=function(){ PW.span=this.value; PW.shift=0; pwSyncUI(); pwSave(); pwShow(true); };
+  $('pwFromH').onchange=function(){ PW.fh=+this.value; pwSave(); pwShow(true); };
+  $('pwToH').onchange=function(){ PW.th=+this.value; pwSave(); pwShow(true); };
+  /* picking either calendar switches to "these days", from 00:00 of the
+     first until 24:00 of the last */
+  function pwRangePicked(){
+    var f=$('pwFrom').value, t=$('pwTo').value;
+    if(!f && !t) return;
+    f=f||t; t=t||f;
+    if(t<f){ var z=f; f=t; t=z; }
+    PW.from=f; PW.to=t; PW.date='multi'; PW.shift=0;
+    $('pwDate').value='multi'; pwSyncUI(); pwSave(); pwShow(true);
+  }
+  pwDateIn('pwFrom',pwRangePicked);
+  pwDateIn('pwTo',pwRangePicked);
+  $('pwHours').onchange=function(){ PW.hours=this.value; pwSave(); pwShow(true); };
+  $('pwPrev').onclick=function(){ pwMove(-1); };
+  $('pwNext').onclick=function(){ pwMove(1); };
+  ov.onchange=function(){ PW.ovPeriod=this.value; pwSave(); ovPwLoad(true); };
+  $('pwRefresh').onclick=function(){ pwShow(true); };
+  $('pwReset').onclick=pwResetZoom;
+  setInterval(function(){
+    if(!S.started) return;
+    if(S.page==='power'){ if(PW.date==='live'&&!PW.shift&&!PW.zoomed) pwShow(true); }
+    else if(S.page==='overview'){ ovPwLoad(true); if(typeof famLoad==='function') famLoad(true); }
+  },60e3);
+}
+
+/* ---------- baseline: whole days before vs after the product ---------- */
+var PW_BASE=null;
+function pwBaseFmt(v){ return v==null?'—':pwKwh(v)+' <small style="color:var(--tx3);font-weight:500">kWh/day</small>'; }
+async function pwBaseline(force){
+  var host=$('pwBaseTable'); if(!host) return;
+  var key=PW.inst+'|'+PW.mincov+'|'+PW.cmpFrom+'|'+PW.cmpTo+'|'+PW.baseFrom+'|'+PW.baseTo+'|'+fmtDate(new Date());
+  if(!force && PW.bkey===key && PW_BASE){ pwBaseDraw(); return; }
+  PW.bkey=key;
+  if(DEMO){ host.innerHTML=''; setTx('pwBaseNote','The baseline needs the live server.'); return; }
+  setTx('pwBaseNote','Working out daily energy…');
+  try{
+    var x=await fetch(apiBase()+'/api/power/baseline?install='+PW.inst+'&min_cover='+PW.mincov+
+      (PW.cmpFrom?'&cmp_from='+PW.cmpFrom:'')+(PW.cmpTo?'&cmp_to='+PW.cmpTo:'')+
+      (PW.baseFrom?'&base_from='+PW.baseFrom:'')+(PW.baseTo?'&base_to='+PW.baseTo:''),{cache:'no-store'});
+    PW_BASE=await x.json();
+  }catch(e){ setTx('pwBaseNote','Cannot reach the server ('+e.message+').'); return; }
+  pwBaseDraw();
+}
+function pwBaseDraw(){
+  var d=PW_BASE; if(!d||!d.sources) return;
+  var sel=$('pwBTopic'), man=PW.bmode==='manual';
+  sel.innerHTML=d.sources.map(function(s){ return '<option value="'+s.id+'">'+esc(s.label)+'</option>'; }).join('');
+  if(!d.sources.some(function(s){return s.id===PW.btopic;})) PW.btopic=(d.sources.some(function(s){return s.id==='plant_load';})?'plant_load':(d.sources[0]||{}).id);
+  sel.value=PW.btopic;
+  $('pwBMode').value=PW.bmode;
+  pwSetDate('pwCmpFrom',d.cmp_from); pwSetDate('pwCmpTo',d.cmp_to);
+  var bd=[]; d.sources.forEach(function(s){ if(s.base.n){ bd.push(s.base.first); bd.push(s.base.last); } }); bd.sort();
+  pwSetDate('pwBaseFrom',PW.baseFrom||bd[0]||''); pwSetDate('pwBaseTo',PW.baseTo||d.base_to||'');
+  $('pwBaseFrom').max=$('pwBaseTo').max=d.base_to||'';
+  ['pwBaseFrom','pwBaseTo','pwMinCov'].forEach(function(id){ $(id).disabled=man; });
+  var U=' <small style="color:var(--tx3);font-weight:500">kWh/day</small>';
+  var h='<tr><th>Topic</th><th>Baseline (kWh/day)'+(man?' — manual':'')+'</th><th>After (kWh/day)</th><th>Change (kWh/day)</th><th>Change</th></tr>';
+  d.sources.forEach(function(s){
+    var a=s.after, bv=pwBaseFor(s.id), use=s.kind!=='gen';
+    var ch=(a.avg!=null&&bv!=null)?a.avg-bv:null, pct=(ch!=null&&bv)?ch/bv*100:null;
+    var good=(pct==null||Math.abs(pct)<1)?'':(use?(pct<0?'ok':'bad'):(pct>0?'ok':'bad'));
+    var col=good==='ok'?'var(--ok)':good==='bad'?'var(--err)':'var(--tx3)';
+    var bcell=man
+      ? '<input type="number" min="0" step="0.01" class="pwManIn" data-id="'+s.id+'" value="'+(PW.manual[s.id]!=null?esc(String(PW.manual[s.id])):'')+'" placeholder="'+(s.base.avg!=null?pwKwh(s.base.avg):'kWh/day')+'" style="width:110px;text-align:right">'+U+
+        '<br><small style="color:var(--tx3)">auto would be '+(s.base.avg!=null?pwKwh(s.base.avg)+' kWh/day':'—')+'</small>'
+      : (s.base.avg==null?'—':pwKwh(s.base.avg)+U)+'<br><small style="color:var(--tx3)">'+(s.base.n?s.base.n+' whole days · '+pwKwh(s.base.total)+' kWh':'no whole days')+'</small>';
+    h+='<tr><td><span style="display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:8px;background:'+pwColor(s.id)+'"></span>'+esc(s.label)+'</td>'+
+      '<td>'+bcell+'</td>'+
+      '<td>'+(a.avg==null?'—':pwKwh(a.avg)+U)+'<br><small style="color:var(--tx3)">'+(a.n?a.n+' whole day'+(a.n===1?'':'s')+' · '+pwKwh(a.total)+' kWh':'no whole days yet')+'</small></td>'+
+      '<td style="color:'+col+';font-weight:700">'+(ch==null?'—':(ch>0?'+':'')+pwKwh(ch)+' <small style="font-weight:500">kWh/day</small>')+'</td>'+
+      '<td style="color:'+col+';font-weight:700">'+(pct==null?'—':(pct>0?'+':'')+fmt(pct,1)+' %')+'</td></tr>';
+  });
+  $('pwBaseTable').innerHTML=h;
+  Array.prototype.forEach.call(document.querySelectorAll('.pwManIn'),function(inp){
+    inp.onchange=function(){ var v=this.value.trim(); if(v==='') delete PW.manual[this.dataset.id]; else PW.manual[this.dataset.id]=parseFloat(v); pwSave(); pwBaseDraw(); };
+  });
+  var cur=d.sources.filter(function(s){return s.id===PW.btopic;})[0];
+  var pc=Math.round(d.min_cover*100);
+  var bits=[man ? 'Manual baseline: the kWh/day you type is used for that topic; a box left empty uses the auto value shown in grey. Compare days still need readings on at least '+pc+' % of 24 h.'
+               : 'Auto baseline = the average of the days '+(PW.baseFrom?'from '+PW.baseFrom+' ':'')+'until '+d.base_to+' (before the install on '+d.install+') that have readings on at least '+pc+' % of the 24 h; days with less data are left out.',
+            'After = the same kind of whole days from '+d.cmp_from+' until '+d.cmp_to+'.'];
+  var na=d.sources.reduce(function(m,s){ return Math.max(m,s.after.n||0); },0);
+  if(na<5) bits.push('<b>Only '+na+' whole day'+(na===1?'':'s')+' after '+d.install+' so far</b>, so moving the compare dates changes little until more whole days are recorded.');
+  if(cur && cur.base.n && !man) bits.push(esc(cur.label)+': baseline days '+cur.base.first+' → '+cur.base.last+(cur.after.n?', after days '+cur.after.first+' → '+cur.after.last:'')+'.');
+  bits.push('Green = less energy used (or more solar made). Weather, how full the room is and door use also change the numbers.');
+  $('pwBaseNote').innerHTML=bits.join(' ');
+  pwBaseStack(d); pwBaseChart(cur, d.install);
+  /* the tiles and the Energy by source table use the baseline too */
+  if(PW.sum && $('pwTiles')){ var r=pwPageRange(); pwRenderTiles(PW.sum,r); pwRenderTable(PW.sum,r); }
+}
+function pwBaseChart(s, inst){
+  pwKill('base');
+  var cv=$('pwBaseChart'); if(!cv||!s||typeof Chart==='undefined') return;
+  var labels=s.days.map(function(x){ var p=x.day.split('-'); return p[2]+'/'+p[1]; });
+  var c=pwColor(s.id);
+  var sets=[{type:'bar',label:'Whole day',data:s.days.map(function(x){return x.kwh;}),
+             backgroundColor:s.days.map(function(x){ return x.after? c+'dd' : TH.tx3+'55'; }),
+             borderRadius:3,maxBarThickness:18,order:2}];
+  var bav=pwBaseFor(s.id);
+  if(bav!=null) sets.push({type:'line',label:'Baseline '+pwKwh(bav)+' kWh/day',data:s.days.map(function(){return bav;}),
+             borderColor:TH.tx2,borderDash:[6,4],borderWidth:1.5,pointRadius:0,order:1});
+  if(s.after.avg!=null) sets.push({type:'line',label:'After '+pwKwh(s.after.avg)+' kWh/day',
+             data:s.days.map(function(x){return x.after?s.after.avg:null;}),
+             borderColor:c,borderWidth:2,pointRadius:0,spanGaps:false,order:0});
+  PW.charts.base=new Chart(cv,{data:{labels:labels,datasets:sets},options:{
+    responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},
+    plugins:{legend:{display:true,position:'top',align:'end',labels:{boxWidth:11,boxHeight:11,color:TH.tx2,font:{size:10.5*CH.fsk,weight:'600'}}},
+             tooltip:{callbacks:{label:function(x){return x.dataset.label.split(' ')[0]+': '+pwKwh(x.parsed.y)+' kWh/day';}}}},
+    scales:{x:{grid:{display:false},ticks:{color:TH.tick,font:axisFont(),maxRotation:0,autoSkip:true}},
+            y:{beginAtZero:true,grid:{color:gridClr('y')},ticks:{color:TH.tick,font:axisFont()},
+               title:{display:true,text:'kWh per day',color:TH.tick,font:titleFont()}}}}});
+}
+
+function pwBaseStack(d){
+  pwKill('bstack');
+  var cv=$('pwBaseStackChart'); if(!cv||typeof Chart==='undefined') return;
+  var all=d.stack||[];
+  if(all.length){ $('pwStFrom').min=$('pwStTo').min=all[0].day; $('pwStFrom').max=$('pwStTo').max=all[all.length-1].day; }
+  pwSetDate('pwStFrom',PW.stFrom||(all[0]||{}).day||''); pwSetDate('pwStTo',PW.stTo||(all[all.length-1]||{}).day||'');
+  var st=all.filter(function(x){ return (!PW.stFrom||x.day>=PW.stFrom)&&(!PW.stTo||x.day<=PW.stTo); });
+  var lb=pwBaseFor('plant_load'), cb=pwBaseFor('corntrol');
+  var load={base:{avg:lb}}, cn={base:{avg:cb}};
+  var labels=st.map(function(x){ var p=x.day.split('-'); return p[2]+'/'+p[1]; });
+  var cs=pwColor('solar_gen'), cg=pwColor('grid_buy'), cc=pwColor('corntrol');
+  var fade=function(c){ return st.map(function(x){ return x.phase==='after' ? c+'dd' : x.phase==='base' ? c+'66' : c+'2e'; }); };
+  var sets=[
+    {type:'bar',label:'From solar',data:st.map(function(x){return x.solar;}),backgroundColor:fade(cs),stack:'e',borderRadius:2,maxBarThickness:20,order:3},
+    {type:'bar',label:'From grid',data:st.map(function(x){return x.grid;}),backgroundColor:fade(cg),stack:'e',borderRadius:2,maxBarThickness:20,order:3}
+  ];
+  if(load.base.avg!=null) sets.push({type:'line',label:'Plant load baseline '+pwKwh(load.base.avg)+' kWh/day',data:st.map(function(){return load.base.avg;}),
+      borderColor:TH.tx2,borderDash:[6,4],borderWidth:1.5,pointRadius:0,order:1,stack:'l1'});
+  sets.push({type:'line',label:'Cold room',data:st.map(function(x){return x.corntrol;}),borderColor:cc,borderWidth:2,
+      pointRadius:2.5,pointBackgroundColor:cc,spanGaps:true,order:0,stack:'l2'});
+  if(cn.base.avg!=null) sets.push({type:'line',label:'Cold room baseline '+pwKwh(cn.base.avg)+' kWh/day',data:st.map(function(){return cn.base.avg;}),
+      borderColor:cc,borderDash:[3,3],borderWidth:1.2,pointRadius:0,order:1,stack:'l3'});
+  PW.charts.bstack=new Chart(cv,{data:{labels:labels,datasets:sets},options:{
+    responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},
+    plugins:{legend:{display:true,position:'top',align:'end',labels:{boxWidth:11,boxHeight:11,color:TH.tx2,font:{size:10.5*CH.fsk,weight:'600'}}},
+             tooltip:{callbacks:{
+               title:function(i){ var x=st[i[0].dataIndex]; return x.day+(x.phase==='base'?'  (baseline day)':x.phase==='after'?'  (after install)':'  (not in baseline / compare dates)'); },
+               label:function(x){ return x.dataset.label.replace(/ [\d.,]+ kWh\/day$/,'')+': '+pwKwh(x.parsed.y)+' kWh/day'; },
+               footer:function(i){ var x=st[i[0].dataIndex]; return 'Plant load '+pwKwh(x.load)+' kWh, '+Math.round(x.solar/x.load*100||0)+'\u200a% from solar'; }}}},
+    scales:{x:{stacked:true,grid:{display:false},ticks:{color:TH.tick,font:axisFont(),maxRotation:0,autoSkip:true}},
+            y:{stacked:true,beginAtZero:true,grid:{color:gridClr('y')},ticks:{color:TH.tick,font:axisFont()},
+               title:{display:true,text:'kWh per day',color:TH.tick,font:titleFont()}}}}});
+}
+function wireBaseline(){
+  if(!$('pwInst')) return;
+  pwSetDate('pwInst',PW.inst); $('pwInst').max=fmtDate(new Date());
+  $('pwMinCov').value=PW.mincov;
+  pwDateIn('pwInst',function(){ var v=$('pwInst').value; if(v){ PW.inst=v; pwSave(); pwBaseline(true); } });
+  $('pwMinCov').onchange=function(){ PW.mincov=this.value; pwSave(); pwBaseline(true); };
+  $('pwBTopic').onchange=function(){ PW.btopic=this.value; pwSave(); pwBaseDraw(); };
+  var cmp=function(){ PW.cmpFrom=$('pwCmpFrom').value; PW.cmpTo=$('pwCmpTo').value;
+    if(PW.cmpFrom && PW.cmpTo && PW.cmpTo<PW.cmpFrom){ var z=PW.cmpFrom; PW.cmpFrom=PW.cmpTo; PW.cmpTo=z; }
+    pwSave(); pwBaseline(true); };
+  pwDateIn('pwCmpFrom',cmp); pwDateIn('pwCmpTo',cmp);
+  $('pwBMode').onchange=function(){ PW.bmode=this.value; pwSave(); pwBaseDraw(); };
+  var stf=function(){ PW.stFrom=$('pwStFrom').value; PW.stTo=$('pwStTo').value;
+    if(PW.stFrom && PW.stTo && PW.stTo<PW.stFrom){ var z=PW.stFrom; PW.stFrom=PW.stTo; PW.stTo=z; }
+    pwSave(); if(PW_BASE) pwBaseStack(PW_BASE); };
+  pwDateIn('pwStFrom',stf); pwDateIn('pwStTo',stf);
+  var bas=function(){ PW.baseFrom=$('pwBaseFrom').value; PW.baseTo=$('pwBaseTo').value;
+    if(PW.baseFrom && PW.baseTo && PW.baseTo<PW.baseFrom){ var z=PW.baseFrom; PW.baseFrom=PW.baseTo; PW.baseTo=z; }
+    pwSave(); pwBaseline(true); };
+  pwDateIn('pwBaseFrom',bas); pwDateIn('pwBaseTo',bas);
+}
+
+function pwPage(page){
+  if(!S.started) return;
+  if(page==='power') pwShow(true);
+  if(page==='overview') ovPwLoad(false);
+}
 /* ================================================================
    Gas node step timings — the Arduino Mega in the field, over 4G.
    A save goes out retained on <topic>_set; the node picks it up at the
@@ -6031,6 +7097,7 @@ load();
 bootUI();
 wireAlarms();
 wireReport();
+wirePower();
 exEveryHint();
 setTab(S.stab||'connection');
 $('selSpan').value=S.span; $('selFrom').value=S.from; $('selTo').value=S.to;
@@ -6047,7 +7114,7 @@ async function startApp(){
   go(location.hash.slice(1)||'overview');
   if(DEMO){ var db=$('demoBar'); if(db) db.style.display='block'; }
   log(DEMO?'Demo mode — showing sample data':'Signed in as '+AUTH.u,'s');
-  setInterval(function(){ if(!readAuth()) logout(); },60000);
+  setInterval(async function(){ if(DEMO) return; var a=await readAuth(); if(!a) location.reload(); },5*60000);
   try{
     await loadRooms();
   }catch(e){
@@ -6065,13 +7132,17 @@ async function startApp(){
   await loadDays();
   await refresh();
   if(S.page==='report') repShow();
+  buildSrcSel(); famPage(S.page);
+  if(S.page==='power') pwShow(true); else ovPwLoad(true);
   setTimeout(resizeCharts,80);
   setTimeout(drawChPrev,220);
 }
 
-AUTH=readAuth();
-if(AUTH) startApp();
-else { setTimeout(function(){ $('lu').focus(); },50); }
+readAuth().then(function(a){
+  AUTH=a;
+  if(AUTH) startApp();
+  else { setTimeout(function(){ $('lu').focus(); },50); }
+});
 })();
 
 </script>
