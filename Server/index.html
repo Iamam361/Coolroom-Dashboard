@@ -1129,7 +1129,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
         <div class="toprow">
           <div>
             <div class="h1"><span>Export</span></div>
-            <p class="sub">Reads the full record for the period, not the thinned chart view — then spaces the rows however you like.</p>
+            <p class="sub">Reads the full record for the period, not the thinned chart view — then spaces the rows however you like. Excel puts each day on its own sheet.</p>
           </div>
         </div>
 
@@ -3589,7 +3589,8 @@ async function buildWorkbook(rows,from,to,withCharts){
     }
   }
 
-  var ws=wb.addWorksheet('Data',{views:[{state:'frozen',ySplit:1}]});
+  function addDataSheet(name,part){
+  var ws=wb.addWorksheet(name,{views:[{state:'frozen',ySplit:1}]});
   var wantPos=!!POS && posList().length>1;
   var wcols=[{header:'Date',key:'d',width:12},{header:'Time',key:'t',width:10}];
   if(wantPos) wcols.push({header:POS.label,key:'pos',width:10,style:{numFmt:'0'}});
@@ -3609,7 +3610,7 @@ async function buildWorkbook(rows,from,to,withCharts){
   ws.getRow(1).font=headFont; ws.getRow(1).fill=headFill;
   ws.getRow(1).alignment={horizontal:'center',vertical:'middle',wrapText:true};
   ws.autoFilter={from:{row:1,column:1},to:{row:1,column:wcols.length}};
-  rows.forEach(function(r){
+  part.forEach(function(r){
     var d=new Date(r.t), o={d:fmtDate(d),t:fmtTime(d)};
     if(wantPos) o.pos=(r[POS.key]==null?null:r[POS.key]);
     cols.forEach(function(c){ o['c_'+c.k]=(r[c.k]==null?null:r[c.k]); });
@@ -3619,6 +3620,16 @@ async function buildWorkbook(rows,from,to,withCharts){
     });
     ws.addRow(o);
   });
+  }
+  /* one Data sheet per day when the period covers more than one day */
+  var byDay=[], dayKey=null;
+  rows.forEach(function(r){
+    var k=fmtDate(new Date(r.t));
+    if(k!==dayKey){ byDay.push({k:k,rows:[]}); dayKey=k; }
+    byDay[byDay.length-1].rows.push(r);
+  });
+  if(byDay.length<=1) addDataSheet('Data',rows);
+  else byDay.forEach(function(g){ addDataSheet(g.k.replace(/[\\\/\?\*\[\]:]/g,'-').slice(0,31),g.rows); });
 
   var sm=wb.addWorksheet('Summary',{views:[{showGridLines:false}]});
   sm.getCell('A1').value='Summary \u2014 '+title;
