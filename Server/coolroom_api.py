@@ -30,6 +30,7 @@ Endpoints
   GET  /api/control/auto?room=<id>                        -> the ESP32's Auto settings
   POST /api/control/auto     {"token", "cfg"}             -> checks them, sends them to the ESP32
   POST /api/control/timings  {"room", "token", "cfg"}     -> gas node step timings (retained MQTT)
+  POST /api/control/check    {"room"}                     -> asks the gas node for its sensor states now
 
 `room` defaults to the first room, so older clients keep working.
 
@@ -1086,6 +1087,12 @@ GAS_LIMITS = {"v1": (5, 600), "v2": (5, 600), "v3": (5, 600),
 GAS_CACHE = os.path.join(HERE, "gas_timings.json")        # last timings the node reported
 GAS_ONLINE_GRACE = 900          # s without a reading before the gas node counts as offline
 GAS_WINDOWS = 3
+# the node's sensors and the field in its reading that tells each one's state
+# (a number = OK; "No device" / "No data" = fault; "wait" = warming up)
+GAS_SENSORS = [("CO", "co"), ("Methane, laser", "ch4"), ("Methane, MiCS", "ch4_mics"),
+               ("Oxygen", "o2"), ("Temperature / humidity", "temp"), ("Ethanol", "etoh"),
+               ("Air flow", "flow"), ("CO\u2082", "co2"), ("VOC (SGX)", "voc_sgx"),
+               ("Probe 1", "prb_v1"), ("Probe 2", "prb_v2"), ("Probe 3", "prb_v3")]
 
 
 def _gas_set(c, where):
@@ -1178,10 +1185,14 @@ class GasDevice:
         self.room = room
         base = room["control"]["base"]
         self.t_data, self.t_set, self.t_cfg = base, base + "_set", base + "_cfg"
+        # the node checks every sensor every 15 s and reports on _status; "check" on _cmd asks now
+        self.t_status, self.t_cmd = base + "_status", base + "_cmd"
+        self.status_at, self.check_sent_at = None, None
         self.lock = threading.Lock()
         self.cfg, self.cfg_at, self.cfg_from = None, None, None
         self.req, self.req_at, self.sent_at = None, None, None
         self.data_at, self.valve, self.round = None, None, None
+        self.fields = {}             # every field of the latest reading, as the node sent it
         try:
             with open(GAS_CACHE, encoding="utf-8") as fh:
                 c = json.load(fh)
@@ -1189,7 +1200,8 @@ class GasDevice:
                 self.cfg, self.cfg_at, self.cfg_from = c["cfg"], c.get("at"), "saved copy"
         except (OSError, ValueError):
             pass
-        self.mqtt = Mqtt(MQTT_HOST, MQTT_PORT, [self.t_data, self.t_cfg, self.t_set], self.on_message)
+        self.mqtt = Mqtt(MQTT_HOST, MQTT_PORT, [self.t_data, self.t_cfg, self.t_set, self.t_status],
+                         self.on_message)
 
     def on_message(self, topic, payload):
         now = time.time()
@@ -1209,12 +1221,19 @@ class GasDevice:
                 if c:
                     self.req = c
                     self.req_at = self.req_at or now
+            elif topic == self.t_status:
+                self.status_at = now
+                self.fields = {k.strip(): v.strip() for k, v in
+                               (x.split("=", 1) for x in payload.split(",") if "=" in x)}
             elif topic == self.t_data:
                 self.data_at = now
                 m = re.search(r"valve=(\d+)", payload)
                 self.valve = int(m.group(1)) if m else self.valve
                 m = re.search(r"round=(\d+)", payload)
                 self.round = int(m.group(1)) if m else self.round
+                body = payload.split("=>", 1)[-1]
+                self.fields = {k.strip(): v.strip() for k, v in
+                               (x.split("=", 1) for x in body.split(",") if "=" in x)}
 
     def online(self):
         # judged by readings only: a retained _cfg arrives on every reconnect, even from a dead node
@@ -1236,7 +1255,39 @@ class GasDevice:
                 "topics": {"set": self.t_set, "cfg": self.t_cfg, "data": self.t_data},
                 "limits": {k: list(v) for k, v in GAS_LIMITS.items()},
                 "windows": GAS_WINDOWS,
+                "sensors": self.sensor_states(),
+                "status_age_s": age(self.status_at), "check_sent_age_s": age(self.check_sent_at),
             }
+
+    def sensor_states(self):
+        """Each sensor's state in the latest reading (call with the lock held)."""
+        out = []
+        for name, key in GAS_SENSORS:
+            v = self.fields.get(key)
+            if v is None:
+                st = "unknown"
+            else:
+                try:
+                    float(v)
+                    st = "ok"
+                except ValueError:
+                    st = "wait" if v.lower() == "wait" else "fault"
+            out.append({"name": name, "key": key, "state": st, "value": v})
+        return out
+
+    def send_check(self):
+        """Ask the node to send each sensor's state now (it answers within about 15 s,
+        or once the open valve closes)."""
+        if not self.mqtt.connected:
+            return 503, "the dashboard is not connected to the MQTT broker"
+        with self.lock:
+            if self.check_sent_at and time.time() - self.check_sent_at < 5:
+                return 200, "sent"
+        if not self.mqtt.publish(self.t_cmd, "check"):
+            return 503, "could not send to the broker"
+        with self.lock:
+            self.check_sent_at = time.time()
+        return 200, "sent"
 
     def send_timings(self, cfg):
         clean, err = clean_gas(cfg)
@@ -2085,6 +2136,15 @@ class Handler(BaseHTTPRequestHandler):
                                        "locked": True}, 401)
                 code, msg = dev.send_auto(body.get("cfg"))
                 control_log(self._ip(), room["id"], "auto-settings", "", msg)
+                return self._json({"ok": code == 200, "message": msg} if code == 200
+                                  else {"ok": False, "error": msg}, code)
+
+            if path == "/api/control/check":
+                room = BY_ID.get(str(body.get("room") or ""))
+                dev = DEVICES.get(room["id"]) if room else None
+                if not isinstance(dev, GasDevice):
+                    return self._json({"ok": False, "error": "this room has no sensor check"}, 404)
+                code, msg = dev.send_check()        # harmless, so sign-in is enough
                 return self._json({"ok": code == 200, "message": msg} if code == 200
                                   else {"ok": False, "error": msg}, code)
 

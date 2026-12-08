@@ -6756,7 +6756,7 @@ function pwPage(page){
    start of its next round, saves it to EEPROM and answers on <topic>_cfg
    with what it now runs. The power estimate updates as the boxes change.
    ================================================================ */
-var GAS={draft:null, dirty:false, sending:false, sentAt:0, info:'', cls:'', base:''};
+var GAS={chkAt:0, chkMsg:'', draft:null, dirty:false, sending:false, sentAt:0, info:'', cls:'', base:''};
 var GAS_KEYS=['v1','v2','v3','p1','p2','p3','off','gap'];
 /* the live timings on 06/12/2026, used until the node reports its own */
 var GAS_FALLBACK={v1:30,v2:30,v3:45,p1:30,p2:30,p3:30,off:10,gap:60,w:[{en:false},{en:false},{en:false}]};
@@ -6878,6 +6878,9 @@ function gasPage(){                       /* called from ctlRender for the gas r
   if(!$('gasS')){
     host.innerHTML=
       '<div class="card pad ctlcard"><div class="sect">Status now</div><div id="gasS"></div></div>'+
+      '<div class="card pad ctlcard"><div class="ctlrow" style="justify-content:space-between;margin-bottom:10px">'+
+        '<div class="sect" style="margin:0">Sensor status</div>'+
+        '<button type="button" class="btn sm" id="gasChk">Check sensors</button></div><div id="gasSen"></div></div>'+
       '<div class="card pad ctlcard"><div class="sect">Control password</div><div id="ctlL"></div><div class="ctlmsg" id="ctlMsg"></div></div>'+
       '<div class="card pad ctlcard"><div class="sect">Step timings</div><div class="autoinfo" id="gasInfo"></div><div id="gasBox"></div></div>'+
       '<div class="card pad ctlcard"><div class="sect">Estimated power use</div><div id="gasPw"></div></div>';
@@ -6903,6 +6906,7 @@ function gasPage(){                       /* called from ctlRender for the gas r
     '. Topics: '+esc(s.topics.set)+' (to the node), '+esc(s.topics.cfg)+' (from the node).</div>');
 
   ctlBox('ctlL',ctlPwHtml(s,tok),ctlPwWire);
+  gasSensors(s);
 
   if(!GAS.draft || (!GAS.dirty && !GAS.sending)){
     var base=s.requested||s.cfg||GAS_FALLBACK;
@@ -6922,6 +6926,46 @@ function gasPage(){                       /* called from ctlRender for the gas r
   if(GAS.cls==='ok' && pending===false && s.cfg && gasSame(s.cfg,GAS.draft) && GAS.info.indexOf('Sent')===0)
     gasSay('The node confirmed the new timings.','ok');
   gasButtons(); gasInfoLine(); gasPwDraw();
+}
+/* each sensor's state, from the node's latest reading (no password needed) */
+function gasSensors(s){
+  var b=$('gasChk');
+  if(b && !b._w){
+    b._w=1;
+    b.onclick=async function(){
+      b.disabled=true; b.textContent='Asking the node…';
+      GAS.chkAt=Date.now(); GAS.chkMsg='';
+      try{
+        var r=await ctlPost('/api/control/check',{room:ROOM.id});
+        if(!r.ok){ GAS.chkAt=0; GAS.chkMsg='Not sent: '+(r.error||('HTTP '+r._status)); }
+      }catch(e){ GAS.chkAt=0; GAS.chkMsg='Not sent: '+e.message; }
+      b.disabled=false; b.textContent='Check sensors';
+      ctlPoll();
+    };
+  }
+  /* a check is answered once a status newer than the button press arrives */
+  var since=GAS.chkAt?(Date.now()-GAS.chkAt)/1000:null;
+  if(since!=null && s.status_age_s!=null && s.status_age_s<since){ GAS.chkAt=0; GAS.chkMsg='The node answered just now.'; }
+  else if(since!=null && since>75){ GAS.chkAt=0; GAS.chkMsg='No answer from the node yet. It may be offline, or busy with a long valve.'; }
+  var list=s.sensors||[];
+  if(!list.length) return ctlBox('gasSen','<div class="note">Update coolroom_api.py on the server to see the sensor status.</div>');
+  var word={ok:'OK',fault:'Fault',wait:'Warming up',unknown:'—'};
+  var cls={ok:'ok',fault:'err',wait:'warn',unknown:''};
+  var bad=list.filter(function(x){ return x.state==='fault'; });
+  var h='<div class="ctlstat">'+list.map(function(x){
+    var sub=x.state==='ok'?'':x.state==='unknown'?'no reading yet':esc(x.value||'');
+    return ctlTile(esc(x.name), word[x.state]||x.state, cls[x.state]||'', sub);
+  }).join('')+'</div>';
+  var age=[s.status_age_s,s.data_age_s].filter(function(x){ return x!=null; });
+  age=age.length?Math.min.apply(null,age):null;
+  var when=age==null?'Nothing received from the node since the dashboard server started.'
+    :'Checked by the node '+ctlAge(age)+'. It checks every 15 s (not while a valve is open) and sends the result when something changes, every 5 min, or when you press Check sensors.';
+  if(GAS.chkAt) when='<b>Waiting for the node…</b> it answers within about 15 s, or once the open valve closes. '+when;
+  else if(GAS.chkMsg) when='<b>'+esc(GAS.chkMsg)+'</b> '+when;
+  h+='<div class="note" style="margin-top:11px">'+(bad.length?('<b style="color:var(--err)">'+bad.length+' sensor'+(bad.length>1?'s':'')+' failing.</b> '):
+     (age!=null?'<b style="color:var(--ok)">All sensors reading.</b> ':''))+when+
+     ' A sensor that is unplugged from an analog input (ethanol, air flow) can still show a number.</div>';
+  ctlBox('gasSen',h);
 }
 function gasSay(t,c){ GAS.info=t; GAS.cls=c||''; gasInfoLine(); }
 function gasInfoLine(){
