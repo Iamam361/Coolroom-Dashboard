@@ -3267,7 +3267,12 @@ async function switchRoom(id){
 }
 
 /* ================= data loading ================= */
-async function loadDays(){
+/* The date dropdown is empty in the HTML and only rebuildDates() ever fills it,
+   so a single failed /api/days left it with no options at all - not even
+   "Live (rolling)" - and nothing on screen said why. Retry a couple of times,
+   and on final failure still rebuild, so the list is never empty. */
+async function loadDays(attempt){
+  attempt=attempt||1;
   try{
     var d=await getJSON('/api/days');
     S.days=d.days||[];
@@ -3275,7 +3280,17 @@ async function loadDays(){
     setTx('daysTx',S.days.length+' day'+(S.days.length===1?'':'s')+' stored');
     setTx('srcTx', DEMO?'demo data (file opened locally)':'server default folder');
     log('Server has '+S.days.length+' days of data','s');
-  }catch(e){ log('Could not list days: '+e.message,'e'); }
+  }catch(e){
+    if(attempt<3){
+      log('Could not list days (try '+attempt+'): '+e.message+' - retrying');
+      await new Promise(function(r){ setTimeout(r,attempt*600); });
+      return loadDays(attempt+1);
+    }
+    if(!Array.isArray(S.days)) S.days=[];
+    rebuildDates();
+    setTx('daysTx','could not list days - reload to retry');
+    log('Could not list days: '+e.message,'e');
+  }
 }
 
 async function refresh(){
