@@ -1085,7 +1085,8 @@ GAS_LIMITS = {"v1": (5, 600), "v2": (5, 600), "v3": (5, 600),
               "p1": (0, 600), "p2": (0, 600), "p3": (0, 600),
               "off": (0, 600), "gap": (0, 3600)}           # the same limits as the sketch
 GAS_CACHE = os.path.join(HERE, "gas_timings.json")        # last timings the node reported
-GAS_ONLINE_GRACE = 900          # s without a reading before the gas node counts as offline
+GAS_ONLINE_GRACE = 900          # s without a word from the gas node before it counts as offline
+GAS_ROUND_KEYS = ("v1", "p1", "v2", "p2", "v3", "p3", "off", "gap")   # one round, in seconds
 GAS_WINDOWS = 3
 # the node's sensors and the field in its reading that tells each one's state
 # (a number = OK; "No device" / "No data" = fault; "wait" = warming up)
@@ -1236,8 +1237,26 @@ class GasDevice:
                                (x.split("=", 1) for x in body.split(",") if "=" in x)}
 
     def online(self):
-        # judged by readings only: a retained _cfg arrives on every reconnect, even from a dead node
-        return bool(self.data_at) and time.time() - self.data_at < GAS_ONLINE_GRACE
+        """Alive if the node has spoken lately on either of its two topics: readings while
+        a valve is open, or the sensor status it sends every few minutes. A retained _cfg
+        does not count, as the broker replays that on every reconnect, even from a dead node."""
+        now = time.time()
+        if self.status_at and now - self.status_at < GAS_ONLINE_GRACE:
+            return True
+        return bool(self.data_at) and now - self.data_at < self.quiet_ok()
+
+    def quiet_ok(self):
+        """How long a gap between readings is normal: one whole round by the node's own
+        timings, plus a margin, so the wait between rounds is not read as a dead node."""
+        sets = [self.cfg or {}]
+        sets += [w for w in (self.cfg or {}).get("w") or [] if isinstance(w, dict) and w.get("en")]
+        longest = 0.0
+        for c in sets:
+            try:
+                longest = max(longest, sum(float(c.get(k) or 0) for k in GAS_ROUND_KEYS))
+            except (TypeError, ValueError):
+                pass
+        return max(GAS_ONLINE_GRACE, longest + 300)
 
     def snapshot(self):
         now = time.time()
