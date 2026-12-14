@@ -6920,7 +6920,9 @@ function gasPage(){                       /* called from ctlRender for the gas r
   }
   var a0=s.cfg&&s.cfg.act?gasWin(s.cfg,s.cfg.act-1):s.cfg, r0=gasPower(a0&&a0.en!==false?a0:s.cfg);
   ctlBox('gasS','<div class="ctlstat">'+
-    ctlTile('Gas node', online?'Online':'Offline', online?'ok':'err', 'last reading '+ctlAge(s.data_age_s))+
+    ctlTile('Gas node', online?'Online':'Offline', online?'ok':'err',
+            (function(){ var d=s.data_age_s, st=s.status_age_s;
+              return (st!=null&&(d==null||st<d))?('last heard '+ctlAge(st)):('last reading '+ctlAge(d)); })())+
     ctlTile('Last reading', s.last_valve?('Valve '+s.last_valve):'—', '', s.last_round!=null?('round '+s.last_round):'')+
     ctlTile('Timings', !s.cfg?'Not reported':pending?'Change waiting':'Confirmed', !s.cfg?'warn':pending?'warn':'ok',
             s.cfg?('reported '+ctlAge(s.cfg_age_s)+(s.cfg_from==='saved copy'?' (saved copy)':'')):'node has not answered yet')+
