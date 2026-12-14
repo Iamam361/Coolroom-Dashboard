@@ -1085,7 +1085,8 @@ GAS_LIMITS = {"v1": (5, 600), "v2": (5, 600), "v3": (5, 600),
               "p1": (0, 600), "p2": (0, 600), "p3": (0, 600),
               "off": (0, 600), "gap": (0, 3600)}           # the same limits as the sketch
 GAS_CACHE = os.path.join(HERE, "gas_timings.json")        # last timings the node reported
-GAS_ONLINE_GRACE = 900          # s without a word from the gas node before it counts as offline
+GAS_ONLINE_GRACE = 900          # s of silence before the gas node counts as offline
+                                # (it reports its sensors about every 5 min)
 GAS_ROUND_KEYS = ("v1", "p1", "v2", "p2", "v3", "p3", "off", "gap")   # one round, in seconds
 GAS_WINDOWS = 3
 # the node's sensors and the field in its reading that tells each one's state
@@ -1237,12 +1238,21 @@ class GasDevice:
                                (x.split("=", 1) for x in body.split(",") if "=" in x)}
 
     def online(self):
-        """Alive if the node has spoken lately on either of its two topics: readings while
-        a valve is open, or the sensor status it sends every few minutes. A retained _cfg
-        does not count, as the broker replays that on every reconnect, even from a dead node."""
+        """Alive if the node has spoken lately on either of its two topics: the sensor
+        status it repeats every few minutes, or a reading while a valve is open. A retained
+        _cfg does not count, as the broker replays that on every reconnect, even from a
+        dead node.
+
+        The sensor status is the one to trust, because it keeps coming whatever the
+        timings are. Once a node has sent one, its silence is what decides, so the wait
+        between rounds can be as long as you like without the node looking dead."""
         now = time.time()
-        if self.status_at and now - self.status_at < GAS_ONLINE_GRACE:
+        fresh = lambda t: bool(t) and now - t < GAS_ONLINE_GRACE
+        if fresh(self.status_at) or fresh(self.data_at):
             return True
+        if self.status_at:
+            return False                      # it has the sensor checker: silence means gone
+        # an older node that only sends readings: allow one whole round between them
         return bool(self.data_at) and now - self.data_at < self.quiet_ok()
 
     def quiet_ok(self):
