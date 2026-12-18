@@ -1560,8 +1560,8 @@ WEB = WebAuth()
 #                   --set-mail, kept at mode 600, never shown by the API
 #                   and never in the repository.
 # ========================================================================
-MAIL_FILE = os.path.join(HERE, "mail.json")
-MAIL_CRED_FILE = os.path.join(HERE, "mail_cred.json")
+MAIL_FILE = os.path.join(FEED_DIR, "mail.json")   # data/ is the only folder the service may write
+MAIL_CRED_FILE = os.path.join(HERE, "mail_cred.json")   # written by --set-mail, only read by the service
 MAIL_DEFAULTS = {"enabled": False, "to": "", "hour": 19, "minute": 0, "rooms": [],
                  "last_sent": "", "last_error": "", "last_ok": ""}
 
@@ -1585,10 +1585,15 @@ def mail_settings():
 
 
 def mail_save(d):
-    tmp = MAIL_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(d, fh, indent=1)
-    os.replace(tmp, MAIL_FILE)
+    try:
+        os.makedirs(os.path.dirname(MAIL_FILE), exist_ok=True)
+        tmp = MAIL_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(d, fh, indent=1)
+        os.replace(tmp, MAIL_FILE)
+    except OSError as e:
+        raise RuntimeError(f"cannot write {MAIL_FILE} ({e.strerror}). The service is only "
+                           f"allowed to write inside its data folder.") from e
 
 
 def mail_cred():
@@ -2373,7 +2378,11 @@ class Handler(BaseHTTPRequestHandler):
                 if st["enabled"] and not mail_addresses(st["to"]):
                     return self._json({"ok": False,
                                        "message": "that does not look like an e-mail address"}, 400)
-                mail_save(st)
+                try:
+                    mail_save(st)
+                except RuntimeError as e:
+                    sys.stderr.write(f"mail settings not saved: {e}\n")
+                    return self._json({"ok": False, "message": str(e)}, 500)
                 return self._json({"ok": True, "addresses": mail_addresses(st["to"]),
                                    "account_set": bool(mail_cred())})
 
