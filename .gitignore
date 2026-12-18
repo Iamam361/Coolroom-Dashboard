@@ -1,0 +1,15 @@
+# Secrets and settings that live on the server only — never in this repository
+Server/mail_cred.json
+Server/mail.json
+Server/web_login.json
+Server/control.json
+Server/web_sessions.json
+mail_cred.json
+mail.json
+web_login.json
+control.json
+
+# Local scratch
+__pycache__/
+*.pyc
+*.bak
