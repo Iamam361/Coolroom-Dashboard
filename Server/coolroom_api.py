@@ -45,7 +45,7 @@ Config via environment variables:
                                             timings go out on <topic>_set, the node answers on <topic>_cfg
 """
 
-import csv, json, os, re, sys, threading, socket, time, secrets, hashlib, hmac, getpass, struct
+import csv, io, json, os, re, sys, threading, socket, time, secrets, hashlib, hmac, getpass, struct
 import smtplib
 from email.message import EmailMessage
 from datetime import datetime, timezone, timedelta
@@ -1563,6 +1563,8 @@ WEB = WebAuth()
 MAIL_FILE = os.path.join(FEED_DIR, "mail.json")   # data/ is the only folder the service may write
 MAIL_CRED_FILE = os.path.join(HERE, "mail_cred.json")   # written by --set-mail, only read by the service
 MAIL_DEFAULTS = {"enabled": False, "to": "", "hour": 19, "minute": 0, "rooms": [],
+                 "span": "yesterday",      # "yesterday" = a whole day, midnight to midnight
+                 "attach": True,           # the readings themselves, as a CSV file
                  "last_sent": "", "last_error": "", "last_ok": ""}
 
 
@@ -1581,7 +1583,18 @@ def mail_settings():
     except (TypeError, ValueError):
         d["hour"], d["minute"] = 19, 0
     d["rooms"] = [r for r in (d["rooms"] or []) if r in BY_ID]
+    if d["span"] not in ("yesterday", "today"):
+        d["span"] = "yesterday"
+    d["attach"] = bool(d["attach"])
     return d
+
+
+def mail_day(st, now=None):
+    """Which day the next message is about."""
+    now = now or datetime.now(TZ)
+    if st["span"] == "yesterday":
+        return (now.date() - timedelta(days=1)).isoformat()
+    return now.strftime("%Y-%m-%d")
 
 
 def mail_save(d):
@@ -1615,12 +1628,33 @@ def mail_addresses(to):
     return out
 
 
-def day_report(day, room_ids):
-    """A plain-text account of one day, room by room, channel by channel."""
+def day_span_ms(day):
+    """Midnight to midnight of one day, in milliseconds."""
     d0 = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=TZ)
     lo = int(d0.timestamp() * 1000)
-    hi = lo + 86400000 - 1
-    lines = ["Cool Room Monitor", "Day: " + day, ""]
+    return lo, lo + 86400000 - 1
+
+
+def day_csv(day, room):
+    """Every reading of one day as a CSV file, with the names used on the dashboard."""
+    lo, hi = day_span_ms(day)
+    rows, _ = readings(room, lo, hi, 1000000)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    chans = room["channels"]
+    w.writerow(["Date", "Time"] + [c["label"] + (" (" + c["unit"] + ")" if c.get("unit") else "")
+                                   for c in chans])
+    for r in rows:
+        t = datetime.fromtimestamp(r["t"] / 1000, TZ)
+        w.writerow([t.strftime("%Y-%m-%d"), t.strftime("%H:%M:%S")] +
+                   [("" if r.get(c["key"]) is None else r.get(c["key"])) for c in chans])
+    return buf.getvalue(), len(rows)
+
+
+def day_report(day, room_ids):
+    """A plain-text account of one day, room by room, channel by channel."""
+    lo, hi = day_span_ms(day)
+    lines = ["Cool Room Monitor", "Day: " + day + "  (00:00 to 24:00)", ""]
     for rid in room_ids:
         room = BY_ID.get(rid)
         if not room:
@@ -1664,7 +1698,7 @@ def day_report(day, room_ids):
     return "Cool Room Monitor - " + day, "\n".join(lines)
 
 
-def mail_send(to_list, subject, body):
+def mail_send(to_list, subject, body, files=None):
     """Hand the message to the mail account set with --set-mail."""
     c = mail_cred()
     if not c:
@@ -1677,6 +1711,9 @@ def mail_send(to_list, subject, body):
     msg["To"] = ", ".join(to_list)
     msg["Subject"] = subject
     msg.set_content(body)
+    for name, text in (files or []):
+        msg.add_attachment(("\ufeff" + text).encode("utf-8"),      # BOM, so Excel reads Thai
+                           maintype="text", subtype="csv", filename=name)
     port = int(c.get("port") or 587)
     if port == 465:
         with smtplib.SMTP_SSL(c["host"], port, timeout=30) as sm:
@@ -1693,12 +1730,23 @@ def mail_send(to_list, subject, body):
             sm.send_message(msg)
 
 
-def mail_send_day(day, settings=None):
+def mail_send_day(day, settings=None, prefix=""):
     st = settings or mail_settings()
     rooms = st["rooms"] or [r["id"] for r in ROOMS
                             if not r.get("hidden") and os.path.isdir(r["dir"])]
     subject, body = day_report(day, rooms)
-    mail_send(mail_addresses(st["to"]), subject, body)
+    files = []
+    if st["attach"]:
+        for rid in rooms:
+            room = BY_ID.get(rid)
+            if not room:
+                continue
+            text, n = day_csv(day, room)
+            if n:
+                files.append((f"{rid}_{day}.csv", text))
+        body += "\n\nAttached: " + (", ".join(f for f, _ in files) if files
+                                     else "nothing, there were no readings")
+    mail_send(mail_addresses(st["to"]), prefix + subject, body, files)
     return subject
 
 
@@ -1711,16 +1759,16 @@ def mail_loop():
             if not st["enabled"] or not mail_addresses(st["to"]) or not mail_cred():
                 continue
             now = datetime.now(TZ)
-            today = now.strftime("%Y-%m-%d")
+            day = mail_day(st, now)
             due = now.hour * 60 + now.minute >= st["hour"] * 60 + st["minute"]
-            if not due or st["last_sent"] == today:
+            if not due or st["last_sent"] == day:
                 continue
-            st["last_sent"] = today                 # marked first, so one failure
+            st["last_sent"] = day                   # marked first, so one failure
             try:                                    # cannot start a retry loop
-                mail_send_day(today, st)
+                mail_send_day(day, st)
                 st["last_ok"] = datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
                 st["last_error"] = ""
-                print(f"daily mail sent for {today}", flush=True)
+                print(f"daily mail sent for {day}", flush=True)
             except Exception as e:
                 st["last_error"] = f"{datetime.now(TZ).strftime('%Y-%m-%d %H:%M')}: {e}"
                 sys.stderr.write(f"daily mail failed: {e!r}\n")
@@ -2237,6 +2285,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({
                     "enabled": st["enabled"], "to": st["to"],
                     "hour": st["hour"], "minute": st["minute"], "rooms": st["rooms"],
+                    "span": st["span"], "attach": st["attach"], "next_day": mail_day(st),
                     "last_sent": st["last_sent"], "last_ok": st["last_ok"],
                     "last_error": st["last_error"],
                     "account": {"set": bool(c), "user": (c or {}).get("user", ""),
@@ -2372,6 +2421,10 @@ class Handler(BaseHTTPRequestHandler):
                     st["minute"] = max(0, min(59, int(body.get("minute", st["minute"]))))
                 except (TypeError, ValueError):
                     return self._json({"ok": False, "message": "bad time"}, 400)
+                if body.get("span") in ("yesterday", "today"):
+                    st["span"] = body["span"]
+                if "attach" in body:
+                    st["attach"] = bool(body.get("attach"))
                 rooms = body.get("rooms")
                 if isinstance(rooms, list):
                     st["rooms"] = [str(r) for r in rooms if str(r) in BY_ID]
@@ -2390,12 +2443,11 @@ class Handler(BaseHTTPRequestHandler):
                 st = mail_settings()
                 to = mail_addresses(body.get("to") if body.get("to") is not None else st["to"])
                 try:
-                    day = datetime.now(TZ).strftime("%Y-%m-%d")
-                    rooms = st["rooms"] or [r["id"] for r in ROOMS
-                                            if not r.get("hidden") and os.path.isdir(r["dir"])]
-                    subject, text = day_report(day, rooms)
-                    mail_send(to, "[test] " + subject, text)
-                    return self._json({"ok": True, "sent_to": to, "subject": subject})
+                    day = mail_day(st)
+                    if to != mail_addresses(st["to"]):
+                        st = dict(st, to=", ".join(to))
+                    subject = mail_send_day(day, st, prefix="[test] ")
+                    return self._json({"ok": True, "sent_to": to, "subject": subject, "day": day})
                 except Exception as e:
                     sys.stderr.write(f"test mail failed: {e!r}\n")
                     return self._json({"ok": False, "message": str(e)}, 400)
