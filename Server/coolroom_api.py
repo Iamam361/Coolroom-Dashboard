@@ -46,6 +46,8 @@ Config via environment variables:
 """
 
 import csv, json, os, re, sys, threading, socket, time, secrets, hashlib, hmac, getpass, struct
+import smtplib
+from email.message import EmailMessage
 from datetime import datetime, timezone, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -1547,6 +1549,210 @@ class WebAuth:
 WEB = WebAuth()
 
 
+# ========================================================================
+# DAILY EMAIL — the server writes a plain summary of the day and sends it
+# by e-mail, so the numbers reach you (and anything reading your inbox)
+# without opening the dashboard.
+#
+# Two files, on purpose:
+#   mail.json       what to send and when. Edited from the Settings page.
+#   mail_cred.json  the account that sends it. Typed in the terminal with
+#                   --set-mail, kept at mode 600, never shown by the API
+#                   and never in the repository.
+# ========================================================================
+MAIL_FILE = os.path.join(HERE, "mail.json")
+MAIL_CRED_FILE = os.path.join(HERE, "mail_cred.json")
+MAIL_DEFAULTS = {"enabled": False, "to": "", "hour": 19, "minute": 0, "rooms": [],
+                 "last_sent": "", "last_error": "", "last_ok": ""}
+
+
+def mail_settings():
+    d = dict(MAIL_DEFAULTS)
+    try:
+        with open(MAIL_FILE, encoding="utf-8") as fh:
+            got = json.load(fh)
+        if isinstance(got, dict):
+            d.update({k: v for k, v in got.items() if k in MAIL_DEFAULTS})
+    except (OSError, ValueError):
+        pass
+    try:
+        d["hour"] = max(0, min(23, int(d["hour"])))
+        d["minute"] = max(0, min(59, int(d["minute"])))
+    except (TypeError, ValueError):
+        d["hour"], d["minute"] = 19, 0
+    d["rooms"] = [r for r in (d["rooms"] or []) if r in BY_ID]
+    return d
+
+
+def mail_save(d):
+    tmp = MAIL_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(d, fh, indent=1)
+    os.replace(tmp, MAIL_FILE)
+
+
+def mail_cred():
+    try:
+        with open(MAIL_CRED_FILE, encoding="utf-8") as fh:
+            c = json.load(fh)
+        return c if c.get("host") and c.get("user") else None
+    except (OSError, ValueError):
+        return None
+
+
+def mail_addresses(to):
+    """Split the Settings box into addresses, keeping only ones that look real."""
+    out = []
+    for part in re.split(r"[,;\s]+", str(to or "")):
+        part = part.strip()
+        if part and re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", part):
+            out.append(part)
+    return out
+
+
+def day_report(day, room_ids):
+    """A plain-text account of one day, room by room, channel by channel."""
+    d0 = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=TZ)
+    lo = int(d0.timestamp() * 1000)
+    hi = lo + 86400000 - 1
+    lines = ["Cool Room Monitor", "Day: " + day, ""]
+    for rid in room_ids:
+        room = BY_ID.get(rid)
+        if not room:
+            continue
+        rows, total = readings(room, lo, hi, 100000)
+        lines.append("=" * 58)
+        lines.append(f"{room['name']}  ({total} readings)")
+        lines.append("=" * 58)
+        if not rows:
+            lines += ["  no readings on this day", ""]
+            continue
+        hhmm = lambda ms: datetime.fromtimestamp(ms / 1000, TZ).strftime("%H:%M")
+        first, last = hhmm(rows[0]["t"]), hhmm(rows[-1]["t"])
+        span = (rows[-1]["t"] - rows[0]["t"]) / 1000.0
+        cover = min(100.0, span / 864.0)        # share of 24 h, as a percentage
+        lines.append(f"  first {first}, last {last}, covering about {cover:.0f}% of the day")
+        lines.append("")
+        lines.append(f"  {'channel':34s}{'min':>10s}{'average':>10s}{'max':>10s}{'last':>10s}  readings")
+        for c in room["channels"]:
+            if c.get("state"):
+                continue
+            vals = [r[c["key"]] for r in rows if isinstance(r.get(c["key"]), (int, float))]
+            if not vals:
+                continue
+            dec = int(c.get("dec", 1))
+            unit = (" " + c["unit"]) if c.get("unit") else ""
+            name = (c["label"] + unit)[:34]
+            lines.append(f"  {name:34s}{min(vals):10.{dec}f}{sum(vals)/len(vals):10.{dec}f}"
+                         f"{max(vals):10.{dec}f}{vals[-1]:10.{dec}f}  {len(vals)}")
+        gaps = []
+        for a, b in zip(rows, rows[1:]):
+            mins = (b["t"] - a["t"]) / 60000.0
+            if mins >= 15:
+                gaps.append(f"{hhmm(a['t'])}-{hhmm(b['t'])} ({mins:.0f} min)")
+        if gaps:
+            lines.append("")
+            lines.append("  quiet spells over 15 min: " + ", ".join(gaps[:8])
+                         + (" ..." if len(gaps) > 8 else ""))
+        lines.append("")
+    lines.append("Sent by the dashboard on " + datetime.now(TZ).strftime("%Y-%m-%d %H:%M"))
+    return "Cool Room Monitor - " + day, "\n".join(lines)
+
+
+def mail_send(to_list, subject, body):
+    """Hand the message to the mail account set with --set-mail."""
+    c = mail_cred()
+    if not c:
+        raise RuntimeError("no mail account on the server yet "
+                           "(run: python3 coolroom_api.py --set-mail)")
+    if not to_list:
+        raise RuntimeError("no address to send to")
+    msg = EmailMessage()
+    msg["From"] = c.get("sender") or c["user"]
+    msg["To"] = ", ".join(to_list)
+    msg["Subject"] = subject
+    msg.set_content(body)
+    port = int(c.get("port") or 587)
+    if port == 465:
+        with smtplib.SMTP_SSL(c["host"], port, timeout=30) as sm:
+            sm.login(c["user"], c["password"])
+            sm.send_message(msg)
+    else:
+        with smtplib.SMTP(c["host"], port, timeout=30) as sm:
+            sm.ehlo()
+            if c.get("tls", True):
+                sm.starttls()                      # Gmail and most others require this
+                sm.ehlo()
+            if c.get("password"):
+                sm.login(c["user"], c["password"])
+            sm.send_message(msg)
+
+
+def mail_send_day(day, settings=None):
+    st = settings or mail_settings()
+    rooms = st["rooms"] or [r["id"] for r in ROOMS
+                            if not r.get("hidden") and os.path.isdir(r["dir"])]
+    subject, body = day_report(day, rooms)
+    mail_send(mail_addresses(st["to"]), subject, body)
+    return subject
+
+
+def mail_loop():
+    """Once a day, a little after the chosen time, send that day's summary."""
+    while True:
+        time.sleep(30)
+        try:
+            st = mail_settings()
+            if not st["enabled"] or not mail_addresses(st["to"]) or not mail_cred():
+                continue
+            now = datetime.now(TZ)
+            today = now.strftime("%Y-%m-%d")
+            due = now.hour * 60 + now.minute >= st["hour"] * 60 + st["minute"]
+            if not due or st["last_sent"] == today:
+                continue
+            st["last_sent"] = today                 # marked first, so one failure
+            try:                                    # cannot start a retry loop
+                mail_send_day(today, st)
+                st["last_ok"] = datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
+                st["last_error"] = ""
+                print(f"daily mail sent for {today}", flush=True)
+            except Exception as e:
+                st["last_error"] = f"{datetime.now(TZ).strftime('%Y-%m-%d %H:%M')}: {e}"
+                sys.stderr.write(f"daily mail failed: {e!r}\n")
+            mail_save(st)
+        except Exception as e:                      # never let the thread die
+            sys.stderr.write(f"mail loop: {e!r}\n")
+
+
+def set_mail_cli():
+    print("Set the account the dashboard sends its daily summary from.")
+    print("For Gmail: host smtp.gmail.com, port 587, and an app password")
+    print("(Google Account > Security > 2-Step Verification > App passwords),")
+    print("not your normal Gmail password.")
+    host = input("SMTP host [smtp.gmail.com]: ").strip() or "smtp.gmail.com"
+    port = input("Port [587]: ").strip() or "587"
+    user = input("Username (the full e-mail address): ").strip()
+    if not user:
+        print("Empty username - nothing changed.")
+        return 1
+    pw = getpass.getpass("App password: ")
+    if not pw:
+        print("Empty password - nothing changed.")
+        return 1
+    sender = input(f"Send as [{user}]: ").strip() or user
+    with open(MAIL_CRED_FILE, "w", encoding="utf-8") as fh:
+        json.dump({"host": host, "port": int(port), "user": user,
+                   "password": pw, "sender": sender, "tls": int(port) != 465}, fh)
+    os.chmod(MAIL_CRED_FILE, 0o600)
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        st = os.stat(HERE)
+        os.chown(MAIL_CRED_FILE, st.st_uid, st.st_gid)
+    print("Saved to", MAIL_CRED_FILE)
+    print("Now restart the service:  sudo systemctl restart coolroom")
+    print("Then turn the daily e-mail on under Settings on the dashboard.")
+    return 0
+
+
 def control_log(ip, room, cmd, value, result):
     line = "%s  %-15s  %s  %s=%s  %s\n" % (
         datetime.now(TZ).strftime("%Y-%m-%d %H:%M:%S"), ip, room, cmd, value, result)
@@ -2020,6 +2226,19 @@ class Handler(BaseHTTPRequestHandler):
                     "readings": rows, "server_time": now,
                 })
 
+            if path == "/api/mail":
+                st = mail_settings()
+                c = mail_cred()
+                return self._json({
+                    "enabled": st["enabled"], "to": st["to"],
+                    "hour": st["hour"], "minute": st["minute"], "rooms": st["rooms"],
+                    "last_sent": st["last_sent"], "last_ok": st["last_ok"],
+                    "last_error": st["last_error"],
+                    "account": {"set": bool(c), "user": (c or {}).get("user", ""),
+                                "host": (c or {}).get("host", "")},
+                    "rooms_available": [{"id": r["id"], "name": r["name"]} for r in ROOMS
+                                        if not r.get("hidden") and os.path.isdir(r["dir"])]})
+
             if path == "/api/power/baseline":
                 inst = q.get("install", ["2026-11-16"])[0]
                 if not re.match(r"^\d{4}-\d{2}-\d{2}$", inst):
@@ -2139,6 +2358,39 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/api/") and not self._signed_in():
                 return self._json({"ok": False, "error": "sign in first"}, 401)
 
+            if path == "/api/mail":
+                st = mail_settings()
+                st["enabled"] = bool(body.get("enabled"))
+                st["to"] = str(body.get("to") or "")[:300]
+                try:
+                    st["hour"] = max(0, min(23, int(body.get("hour", st["hour"]))))
+                    st["minute"] = max(0, min(59, int(body.get("minute", st["minute"]))))
+                except (TypeError, ValueError):
+                    return self._json({"ok": False, "message": "bad time"}, 400)
+                rooms = body.get("rooms")
+                if isinstance(rooms, list):
+                    st["rooms"] = [str(r) for r in rooms if str(r) in BY_ID]
+                if st["enabled"] and not mail_addresses(st["to"]):
+                    return self._json({"ok": False,
+                                       "message": "that does not look like an e-mail address"}, 400)
+                mail_save(st)
+                return self._json({"ok": True, "addresses": mail_addresses(st["to"]),
+                                   "account_set": bool(mail_cred())})
+
+            if path == "/api/mail/test":
+                st = mail_settings()
+                to = mail_addresses(body.get("to") if body.get("to") is not None else st["to"])
+                try:
+                    day = datetime.now(TZ).strftime("%Y-%m-%d")
+                    rooms = st["rooms"] or [r["id"] for r in ROOMS
+                                            if not r.get("hidden") and os.path.isdir(r["dir"])]
+                    subject, text = day_report(day, rooms)
+                    mail_send(to, "[test] " + subject, text)
+                    return self._json({"ok": True, "sent_to": to, "subject": subject})
+                except Exception as e:
+                    sys.stderr.write(f"test mail failed: {e!r}\n")
+                    return self._json({"ok": False, "message": str(e)}, 400)
+
             if path == "/api/control/unlock":
                 code, msg, tok = GUARD.unlock(self._ip(), str(body.get("password") or ""))
                 control_log(self._ip(), "-", "unlock", "", msg)
@@ -2243,6 +2495,15 @@ def main():
         sys.exit(set_password_cli())
     if "--set-web-login" in sys.argv:
         sys.exit(set_web_login_cli())
+    if "--set-mail" in sys.argv:
+        sys.exit(set_mail_cli())
+    if "--mail-now" in sys.argv:                 # send today's summary and stop
+        try:
+            print("sent:", mail_send_day(datetime.now(TZ).strftime("%Y-%m-%d")))
+            sys.exit(0)
+        except Exception as e:
+            print("failed:", e)
+            sys.exit(1)
     feed_rooms = [r for r in ROOMS if r.get("feed")]
     if feed_rooms and os.environ.get("COOLROOM_FEEDS_OFF") != "1":
         FEEDS = FeedLogger(feed_rooms)
@@ -2267,6 +2528,10 @@ def main():
             print(f"  {r['id']:9s} control via {MQTT_HOST}:{MQTT_PORT} {r['control']['base']}"
                   f"  password {'set' if Guard.stored() else 'NOT SET - controls off'}", flush=True)
     print(f"  sign-in   {'set for ' + WebAuth.stored()['user'] if WebAuth.stored() else 'NOT SET - nobody can open the data'}", flush=True)
+    _ms = mail_settings()
+    print(f"  daily mail {'on, ' + '%02d:%02d' % (_ms['hour'], _ms['minute']) + ' to ' + (_ms['to'] or '(no address)') if _ms['enabled'] else 'off'}"
+          f"  account {'set' if mail_cred() else 'NOT SET - run --set-mail'}", flush=True)
+    threading.Thread(target=mail_loop, daemon=True, name="mail").start()
     print(f"rooms api listening on port {PORT}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
 

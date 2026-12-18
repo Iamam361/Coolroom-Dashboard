@@ -1211,6 +1211,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
             <button data-stab="typography">Text &amp; fonts</button>
             <button data-stab="charts">Charts</button>
             <button data-stab="data">Data</button>
+            <button data-stab="mail">Daily e-mail</button>
             <button data-stab="account">Account</button>
             <button data-stab="activity">Activity log</button>
           </nav>
@@ -1490,6 +1491,48 @@ body.locked .shell,body.locked .mnav{display:none!important}
               </div>
             </div>
 
+            <div class="setpane" id="sp-mail">
+              <div class="sethead"><h2>Daily e-mail</h2>
+                <p>The server writes a summary of the day and sends it to you. It needs nobody at the dashboard.</p></div>
+              <div class="card pad">
+                <div class="grid2">
+                  <div>
+                    <label for="mailTo">Send to</label>
+                    <input id="mailTo" placeholder="you@gmail.com" autocomplete="off" spellcheck="false">
+                    <div class="note" style="margin-top:7px">For more than one address, separate them with a comma.</div>
+                  </div>
+                  <div>
+                    <label for="mailTime">Time of day</label>
+                    <input type="time" id="mailTime" value="19:00">
+                    <div class="note" style="margin-top:7px">The server's clock. It sends that day's readings up to then.</div>
+                  </div>
+                </div>
+                <div class="sect" style="margin-top:20px">Rooms to include</div>
+                <div class="chips" id="mailRooms"></div>
+                <div class="note" style="margin-top:7px">None picked means every room that has data.</div>
+                <div class="toolbar" style="margin:20px 0 0;align-items:center;gap:12px">
+                  <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer">
+                    <input type="checkbox" id="mailOn"> <span>Send it every day</span></label>
+                  <button class="btn sm pri" id="mailSave" type="button">Save</button>
+                  <button class="btn sm" id="mailTest" type="button">Send one now</button>
+                </div>
+                <div class="note" id="mailNote" style="margin-top:12px">Loading…</div>
+              </div>
+              <div class="card pad">
+                <div class="sect">The account it sends from</div>
+                <table class="stats">
+                  <tr><td>Mail account</td><td id="mailAcct">—</td></tr>
+                  <tr><td>Last sent</td><td id="mailLast">—</td></tr>
+                </table>
+                <div class="note" style="margin-top:12px">
+                  The password for that account is never typed into this page and never leaves the server.
+                  Set it once in the server terminal with
+                  <code>python3 coolroom_api.py --set-mail</code>, then restart the service. For Gmail use an
+                  app password from your Google account, not your ordinary password.
+                </div>
+              </div>
+            </div>
+
             <div class="setpane" id="sp-account">
               <div class="sethead"><h2>Account</h2><p>Your sign-in on this device.</p></div>
               <div class="card pad">
@@ -1502,8 +1545,8 @@ body.locked .shell,body.locked .mnav{display:none!important}
               <div class="card pad">
                 <div class="sect">About this sign-in</div>
                 <div class="note" style="margin:0">
-                  The sign-in keeps casual visitors out of the dashboard. It runs in the browser, so it does
-                  not lock the data itself. For real protection the server has to check the password too.
+                  The server checks the sign-in, so the readings behind it are not served to anyone who has
+                  not signed in. Signing out here ends the session on the server as well.
                 </div>
               </div>
             </div>
@@ -2187,13 +2230,82 @@ function wireLogin(){
 }
 
 /* ================= settings topics ================= */
-var STABS=['connection','appearance','typography','charts','data','account','activity'];
+var STABS=['connection','appearance','typography','charts','data','mail','account','activity'];
 function setTab(t){
   if(STABS.indexOf(t)<0) t='connection';
   Array.prototype.forEach.call($('setNav').children,function(b){ b.classList.toggle('on',b.dataset.stab===t); });
   STABS.forEach(function(x){ $('sp-'+x).classList.toggle('on',x===t); });
   S.stab=t;
   if(t==='charts' && typeof drawChPrevSoon==='function') drawChPrevSoon();
+  if(t==='mail') mailLoad();
+}
+
+/* ================= daily e-mail =================
+   These settings live on the server, not in this browser: the server is what
+   sends the mail, and it has to keep sending while nobody has the page open. */
+var MAIL={rooms:[]};
+function p2(n){ return (n<10?'0':'')+n; }
+function mailNote(msg,bad){
+  var n=$('mailNote'); n.textContent=msg;
+  n.style.color=bad?'var(--err)':(bad===false?'var(--ok)':'');
+}
+async function mailLoad(){
+  try{
+    var d=await fetch(apiBase()+'/api/mail',{cache:'no-store',credentials:'same-origin'}).then(function(r){return r.json();});
+    MAIL=d;
+    $('mailTo').value=d.to||'';
+    $('mailTime').value=p2(d.hour)+':'+p2(d.minute);
+    $('mailOn').checked=!!d.enabled;
+    var picked=d.rooms||[];
+    $('mailRooms').innerHTML=(d.rooms_available||[]).map(function(r){
+      return '<button type="button" class="chip'+(picked.indexOf(r.id)>=0?' on':'')+
+             '" data-room="'+r.id+'">'+esc(r.name)+'</button>'; }).join('');
+    Array.prototype.forEach.call($('mailRooms').children,function(b){
+      b.onclick=function(){ b.classList.toggle('on'); };
+    });
+    var a=d.account||{};
+    $('mailAcct').textContent=a.set ? (a.user+' via '+a.host)
+                                    : 'not set yet — run --set-mail on the server';
+    $('mailLast').textContent=d.last_ok ? d.last_ok : (d.last_sent||'never');
+    if(d.last_error) mailNote('The last daily send failed — '+d.last_error,true);
+    else if(!a.set) mailNote('Add the sending account on the server first, then this can be switched on.',true);
+    else mailNote(d.enabled?('On. Next one about '+p2(d.hour)+':'+p2(d.minute)+'.'):'Off.');
+  }catch(e){ mailNote('Could not read the settings from the server ('+e.message+').',true); }
+}
+function mailBody(){
+  var t=($('mailTime').value||'19:00').split(':');
+  return {enabled:$('mailOn').checked, to:$('mailTo').value.trim(),
+          hour:parseInt(t[0],10)||0, minute:parseInt(t[1],10)||0,
+          rooms:Array.prototype.filter.call($('mailRooms').children,function(b){return b.classList.contains('on');})
+                 .map(function(b){return b.dataset.room;})};
+}
+async function mailPost(path,body,btn){
+  var old=btn.textContent; btn.disabled=true; btn.textContent='Working…';
+  try{
+    var r=await fetch(apiBase()+path,{method:'POST',credentials:'same-origin',cache:'no-store',
+      headers:{'Content-Type':'application/json','X-Requested-With':'coolroom'},
+      body:JSON.stringify(body)});
+    var d={}; try{ d=await r.json(); }catch(_){}
+    return {ok:r.ok&&d.ok, d:d, msg:d.message||('HTTP '+r.status)};
+  }catch(e){ return {ok:false,d:{},msg:'cannot reach the server ('+e.message+')'}; }
+  finally{ btn.disabled=false; btn.textContent=old; }
+}
+function wireMail(){
+  $('mailSave').onclick=async function(){
+    var r=await mailPost('/api/mail',mailBody(),this);
+    if(!r.ok){ mailNote('Not saved — '+r.msg,true); return; }
+    log('daily e-mail settings saved'); await mailLoad();
+    mailNote('Saved. '+($('mailOn').checked?'The next one goes out about '+$('mailTime').value+'.':'Daily sending is off.'),false);
+  };
+  $('mailTest').onclick=async function(){
+    mailNote('Sending…');
+    var save=await mailPost('/api/mail',mailBody(),$('mailSave'));
+    if(!save.ok){ mailNote('Not saved — '+save.msg,true); return; }
+    var r=await mailPost('/api/mail/test',{},this);
+    if(!r.ok){ mailNote('Could not send — '+r.msg,true); return; }
+    log('test e-mail sent'); await mailLoad();
+    mailNote('Sent to '+(r.d.sent_to||[]).join(', ')+'. Have a look in that inbox.',false);
+  };
 }
 Array.prototype.forEach.call($('setNav').children,function(b){
   b.onclick=function(){ setTab(b.dataset.stab); save(); };
@@ -7177,6 +7289,7 @@ syncRangeUI();
 buildPicker('exFrom'); buildPicker('exTo');
 setQuick('today');
 wireLogin();
+wireMail();
 
 async function startApp(){
   if(S.started) return;
