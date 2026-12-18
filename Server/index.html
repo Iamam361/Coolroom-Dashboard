@@ -1503,8 +1503,24 @@ body.locked .shell,body.locked .mnav{display:none!important}
                   </div>
                   <div>
                     <label for="mailTime">Time of day</label>
-                    <input type="time" id="mailTime" value="19:00">
-                    <div class="note" style="margin-top:7px">The server's clock. It sends that day's readings up to then.</div>
+                    <input type="time" id="mailTime" value="07:00">
+                    <div class="note" style="margin-top:7px">The server's clock.</div>
+                  </div>
+                </div>
+                <div class="grid2" style="margin-top:14px">
+                  <div>
+                    <label for="mailSpan">Which day</label>
+                    <select id="mailSpan">
+                      <option value="yesterday">The day before — the whole day, 00:00 to 24:00</option>
+                      <option value="today">Today so far — up to the sending time</option>
+                    </select>
+                    <div class="note" style="margin-top:7px" id="mailSpanNote">—</div>
+                  </div>
+                  <div>
+                    <label>Readings file</label>
+                    <label style="display:flex;align-items:center;gap:8px;margin:6px 0 0;cursor:pointer;font-weight:400">
+                      <input type="checkbox" id="mailAttach" checked> <span>Attach every reading as a CSV file</span></label>
+                    <div class="note" style="margin-top:7px">One file per room, opens in Excel.</div>
                   </div>
                 </div>
                 <div class="sect" style="margin-top:20px">Rooms to include</div>
@@ -2256,6 +2272,11 @@ async function mailLoad(){
     $('mailTo').value=d.to||'';
     $('mailTime').value=p2(d.hour)+':'+p2(d.minute);
     $('mailOn').checked=!!d.enabled;
+    $('mailSpan').value=d.span||'yesterday';
+    $('mailAttach').checked=d.attach!==false;
+    $('mailSpanNote').textContent=d.span==='today'
+      ? 'A part day: it stops at the sending time.'
+      : 'A complete day. The next one covers '+(d.next_day||'')+'.';
     var picked=d.rooms||[];
     $('mailRooms').innerHTML=(d.rooms_available||[]).map(function(r){
       return '<button type="button" class="chip'+(picked.indexOf(r.id)>=0?' on':'')+
@@ -2275,6 +2296,7 @@ async function mailLoad(){
 function mailBody(){
   var t=($('mailTime').value||'19:00').split(':');
   return {enabled:$('mailOn').checked, to:$('mailTo').value.trim(),
+          span:$('mailSpan').value, attach:$('mailAttach').checked,
           hour:parseInt(t[0],10)||0, minute:parseInt(t[1],10)||0,
           rooms:Array.prototype.filter.call($('mailRooms').children,function(b){return b.classList.contains('on');})
                  .map(function(b){return b.dataset.room;})};
@@ -2291,6 +2313,10 @@ async function mailPost(path,body,btn){
   finally{ btn.disabled=false; btn.textContent=old; }
 }
 function wireMail(){
+  $('mailSpan').onchange=function(){
+    $('mailSpanNote').textContent=this.value==='today'
+      ? 'A part day: it stops at the sending time.'
+      : 'A complete day, 00:00 to 24:00, sent the morning after.'; };
   $('mailSave').onclick=async function(){
     var r=await mailPost('/api/mail',mailBody(),this);
     if(!r.ok){ mailNote('Not saved — '+r.msg,true); return; }
@@ -2304,7 +2330,7 @@ function wireMail(){
     var r=await mailPost('/api/mail/test',{},this);
     if(!r.ok){ mailNote('Could not send — '+r.msg,true); return; }
     log('test e-mail sent'); await mailLoad();
-    mailNote('Sent to '+(r.d.sent_to||[]).join(', ')+'. Have a look in that inbox.',false);
+    mailNote('Sent to '+(r.d.sent_to||[]).join(', ')+' for '+(r.d.day||'today')+'. Have a look in that inbox.',false);
   };
 }
 Array.prototype.forEach.call($('setNav').children,function(b){
