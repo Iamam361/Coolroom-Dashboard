@@ -4,10 +4,12 @@ Server/mail.json
 Server/web_login.json
 Server/control.json
 Server/web_sessions.json
+Server/gas_broker.json
 mail_cred.json
 mail.json
 web_login.json
 control.json
+gas_broker.json
 
 # Local scratch
 __pycache__/
