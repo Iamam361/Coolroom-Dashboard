@@ -677,6 +677,31 @@ def room_public(room):
 # ==========================================================================
 MQTT_HOST = os.environ.get("COOLROOM_MQTT_HOST", "broker.mqtt.cool")
 MQTT_PORT = int(os.environ.get("COOLROOM_MQTT_PORT", "1883"))
+
+# The gas node may live on a different broker from the cool room, so it can be
+# moved to our own Mosquitto without touching the cool room. Written by
+# --set-gas-broker; if there is no file and no environment override, the gas
+# node just uses the same broker as everything else.
+GAS_BROKER_FILE = os.path.join(HERE, "gas_broker.json")
+
+
+def gas_broker():
+    """(host, port, user, password) for the gas node's broker."""
+    host, port, user, password = MQTT_HOST, MQTT_PORT, "", ""
+    try:
+        with open(GAS_BROKER_FILE, encoding="utf-8") as fh:
+            c = json.load(fh)
+        if c.get("host"):
+            host = str(c["host"])
+            port = int(c.get("port") or 1883)
+            user, password = str(c.get("user") or ""), str(c.get("password") or "")
+    except (OSError, ValueError, TypeError):
+        pass
+    host = os.environ.get("GAS_MQTT_HOST", host)
+    port = int(os.environ.get("GAS_MQTT_PORT", port))
+    user = os.environ.get("GAS_MQTT_USER", user)
+    password = os.environ.get("GAS_MQTT_PASS", password)
+    return host, port, user, password
 CONTROL_FILE = os.path.join(HERE, "control.json")
 CONTROL_LOG  = os.path.join(HERE, "control.log")
 AUTO_CACHE   = os.path.join(HERE, "auto_settings.json")   # last settings the ESP32 reported
@@ -726,8 +751,9 @@ class Mqtt:
     MQTT 3.1.1, QoS 0 out; QoS 0/1/2 accepted in. Small on purpose: it only
     has to subscribe to a few topics and send short commands."""
 
-    def __init__(self, host, port, topics, on_message):
+    def __init__(self, host, port, topics, on_message, user="", password=""):
         self.host, self.port, self.topics, self.on_message = host, port, topics, on_message
+        self.user, self.password = user or "", password or ""
         self.sock = None
         self.wlock = threading.Lock()
         self.connected = False
@@ -757,14 +783,26 @@ class Mqtt:
     def _connect(self):
         cid = "coolroom-dash-" + secrets.token_hex(4)
         s = socket.create_connection((self.host, self.port), timeout=10)
-        vh = _str("MQTT") + bytes([4, 0x02]) + struct.pack("!H", 60)
+        flags = 0x02                                   # clean session
+        if self.user:
+            flags |= 0x80
+            if self.password:
+                flags |= 0x40
+        vh = _str("MQTT") + bytes([4, flags]) + struct.pack("!H", 60)
         body = vh + _str(cid)
+        if self.user:
+            body += _str(self.user)
+            if self.password:
+                body += _str(self.password)
         s.sendall(b"\x10" + _rl(len(body)) + body)
         s.settimeout(10)
         hdr = s.recv(4)
         if len(hdr) < 4 or hdr[0] != 0x20 or hdr[3] != 0:
             s.close()
-            raise OSError("broker refused the connection (%r)" % (hdr,))
+            why = {1: "broker wants a different MQTT version", 2: "client id refused",
+                   3: "broker unavailable", 4: "wrong user name or password",
+                   5: "not authorised"}.get(hdr[3] if len(hdr) >= 4 else -1)
+            raise OSError("broker refused the connection: " + (why or repr(hdr)))
         sub = struct.pack("!H", self._next_pid()) + b"".join(_str(t) + b"\x00" for t in self.topics)
         s.sendall(b"\x82" + _rl(len(sub)) + sub)
         s.settimeout(1.0)
@@ -1200,8 +1238,10 @@ class GasDevice:
                 self.cfg, self.cfg_at, self.cfg_from = c["cfg"], c.get("at"), "saved copy"
         except (OSError, ValueError):
             pass
-        self.mqtt = Mqtt(MQTT_HOST, MQTT_PORT, [self.t_data, self.t_cfg, self.t_set, self.t_status],
-                         self.on_message)
+        self.host, self.port, user, password = gas_broker()
+        self.mqtt = Mqtt(self.host, self.port,
+                         [self.t_data, self.t_cfg, self.t_set, self.t_status],
+                         self.on_message, user, password)
 
     def on_message(self, topic, payload):
         now = time.time()
@@ -1272,7 +1312,8 @@ class GasDevice:
         with self.lock:
             return {
                 "kind": "gas",
-                "broker": {"connected": self.mqtt.connected, "host": MQTT_HOST,
+                "broker": {"connected": self.mqtt.connected, "host": self.host,
+                           "port": self.port,
                            "error": "" if self.mqtt.connected else self.mqtt.error},
                 "online": self.online(),
                 "data_age_s": age(self.data_at),
@@ -2550,6 +2591,32 @@ def set_web_login_cli():
     return 0
 
 
+def set_gas_broker_cli():
+    """Point the gas node's MQTT connection at its own broker."""
+    print("Set the broker the GAS node uses. The cool room is not affected.")
+    print("Leave the host empty to go back to the shared broker.")
+    host = input("Broker host [127.0.0.1]: ").strip()
+    if not host:
+        try:
+            os.remove(GAS_BROKER_FILE)
+            print("Removed", GAS_BROKER_FILE, "- gas uses", MQTT_HOST, "again.")
+        except OSError:
+            print("Nothing changed.")
+        return 0
+    port = input("Port [1883]: ").strip() or "1883"
+    user = input("User name (empty for none): ").strip()
+    pw = getpass.getpass("Password: ") if user else ""
+    with open(GAS_BROKER_FILE, "w", encoding="utf-8") as fh:
+        json.dump({"host": host, "port": int(port), "user": user, "password": pw}, fh)
+    os.chmod(GAS_BROKER_FILE, 0o600)
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        st = os.stat(HERE)
+        os.chown(GAS_BROKER_FILE, st.st_uid, st.st_gid)
+    print("Saved to", GAS_BROKER_FILE)
+    print("Now restart the service:  sudo systemctl restart coolroom")
+    return 0
+
+
 def main():
     global FEEDS
     if "--set-control-password" in sys.argv:
@@ -2558,6 +2625,8 @@ def main():
         sys.exit(set_web_login_cli())
     if "--set-mail" in sys.argv:
         sys.exit(set_mail_cli())
+    if "--set-gas-broker" in sys.argv:
+        sys.exit(set_gas_broker_cli())
     if "--mail-now" in sys.argv:                 # send today's summary and stop
         try:
             print("sent:", mail_send_day(datetime.now(TZ).strftime("%Y-%m-%d")))
@@ -2586,7 +2655,9 @@ def main():
         if r.get("control") and os.path.isdir(r["dir"]):
             DEVICES[r["id"]] = (GasDevice if r["control"].get("kind") == "gas" else Device)(r)
             DEVICES[r["id"]].mqtt.start()
-            print(f"  {r['id']:9s} control via {MQTT_HOST}:{MQTT_PORT} {r['control']['base']}"
+            _d = DEVICES[r['id']]
+            _h = f"{_d.host}:{_d.port}" if hasattr(_d, 'host') else f"{MQTT_HOST}:{MQTT_PORT}"
+            print(f"  {r['id']:9s} control via {_h} {r['control']['base']}"
                   f"  password {'set' if Guard.stored() else 'NOT SET - controls off'}", flush=True)
     print(f"  sign-in   {'set for ' + WebAuth.stored()['user'] if WebAuth.stored() else 'NOT SET - nobody can open the data'}", flush=True)
     _ms = mail_settings()
