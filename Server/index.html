@@ -3505,6 +3505,45 @@ async function switchRoom(id){
    so a single failed /api/days left it with no options at all - not even
    "Live (rolling)" - and nothing on screen said why. Retry a couple of times,
    and on final failure still rebuild, so the list is never empty. */
+/* A wrong address saved in Settings > Connection is a trap: every call fails
+   and the page looks broken, with an empty date list and no readings, while
+   the server is perfectly well. If the saved address cannot be reached but
+   the server this page came from can, fall back to that and say so. */
+function fetchTimed(url,ms){
+  if(typeof AbortController!=='function')
+    return fetch(url,{credentials:'same-origin',cache:'no-store'});
+  var c=new AbortController(), t=setTimeout(function(){c.abort();},ms);
+  return fetch(url,{credentials:'same-origin',cache:'no-store',signal:c.signal})
+    .finally(function(){ clearTimeout(t); });
+}
+async function apiFallback(){
+  var saved=apiBase();
+  if(!saved) return false;                       // already using this origin
+  try{
+    var r=await fetchTimed('/api/auth/me',4000);
+    if(!r.ok && r.status!==401) return false;    // origin is no better
+  }catch(_){ return false; }
+  $('api').value='';
+  try{ save(); }catch(_){}
+  log('The API address saved in Settings could not be reached ('+saved+
+      '), so this page is using '+location.origin+' instead. '+
+      'Settings > Connection now has it empty, which means "the server this '+
+      'page came from".','e');
+  return true;
+}
+
+/* At boot: if an address is saved, make sure it answers before the whole
+   page hangs on it. Four seconds, then fall back to this origin. */
+async function apiPreflight(){
+  var saved=apiBase();
+  if(!saved) return;
+  try{
+    var r=await fetchTimed(saved+'/api/auth/me',4000);
+    if(r.ok||r.status===401) return;             // the saved address is fine
+  }catch(_){}
+  await apiFallback();
+}
+
 async function loadDays(attempt){
   attempt=attempt||1;
   try{
@@ -3520,6 +3559,7 @@ async function loadDays(attempt){
       await new Promise(function(r){ setTimeout(r,attempt*600); });
       return loadDays(attempt+1);
     }
+    if(await apiFallback(e)) return loadDays(1);
     if(!Array.isArray(S.days)) S.days=[];
     rebuildDates();
     setTx('daysTx','could not list days - reload to retry');
@@ -7428,9 +7468,18 @@ async function startApp(){
   try{
     await loadRooms();
   }catch(e){
-    setConn('Cannot reach API','bad');
-    log('Could not load the room list: '+e.message,'e');
-    return;
+    if(await apiFallback()){
+      try{ await loadRooms(); }
+      catch(e2){
+        setConn('Cannot reach API','bad');
+        log('Could not load the room list: '+e2.message,'e');
+        return;
+      }
+    }else{
+      setConn('Cannot reach API','bad');
+      log('Could not load the room list: '+e.message,'e');
+      return;
+    }
   }
   setTx('roomTx', ROOM.name);
   bootSeries();
@@ -7448,7 +7497,7 @@ async function startApp(){
   setTimeout(drawChPrev,220);
 }
 
-readAuth().then(function(a){
+apiPreflight().then(readAuth).then(function(a){
   AUTH=a;
   if(AUTH) startApp();
   else { setTimeout(function(){ $('lu').focus(); },50); }
