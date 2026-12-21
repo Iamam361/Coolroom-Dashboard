@@ -682,7 +682,11 @@ MQTT_PORT = int(os.environ.get("COOLROOM_MQTT_PORT", "1883"))
 # moved to our own Mosquitto without touching the cool room. Written by
 # --set-gas-broker; if there is no file and no environment override, the gas
 # node just uses the same broker as everything else.
-GAS_BROKER_FILE = os.path.join(HERE, "gas_broker.json")
+# data/ is the only place the service may write (see ReadWritePaths in
+# coolroom.service), so the file lives there like web_sessions.json. Older
+# installs kept it beside the program; that copy is still read, once.
+GAS_BROKER_FILE = os.path.join(FEED_DIR, "gas_broker.json")
+GAS_BROKER_OLD  = os.path.join(HERE, "gas_broker.json")
 
 
 GAS_MODES = ("shared", "own", "both")
@@ -696,9 +700,15 @@ def gas_broker():
     moving the node painless: whichever broker the board is flashed for, the
     readings arrive, so there is no moment when they are lost."""
     mode, host, port, user, password = "shared", "", 1883, "", ""
+    c = {}
+    for path in (GAS_BROKER_FILE, GAS_BROKER_OLD):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                c = json.load(fh)
+            break
+        except (OSError, ValueError):
+            continue
     try:
-        with open(GAS_BROKER_FILE, encoding="utf-8") as fh:
-            c = json.load(fh)
         if c.get("host"):
             host = str(c["host"])
             port = int(c.get("port") or 1883)
@@ -706,7 +716,7 @@ def gas_broker():
             mode = "own"                      # files written before modes existed
         if str(c.get("mode") or "") in GAS_MODES:
             mode = str(c["mode"])
-    except (OSError, ValueError, TypeError):
+    except (AttributeError, ValueError, TypeError):
         pass
     host = os.environ.get("GAS_MQTT_HOST", host)
     port = int(os.environ.get("GAS_MQTT_PORT", port))
@@ -741,7 +751,9 @@ def gas_broker_save(mode, host, port, user, password):
             json.dump(body, fh)
         os.chmod(GAS_BROKER_FILE, 0o600)
     except OSError as e:
-        raise ValueError("could not save it on the server: %s" % e)
+        raise ValueError(
+            "could not save it on the server (%s). The service may only write "
+            "inside %s - check ReadWritePaths in coolroom.service." % (e, FEED_DIR))
     return body
 
 
