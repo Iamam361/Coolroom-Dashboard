@@ -685,9 +685,17 @@ MQTT_PORT = int(os.environ.get("COOLROOM_MQTT_PORT", "1883"))
 GAS_BROKER_FILE = os.path.join(HERE, "gas_broker.json")
 
 
+GAS_MODES = ("shared", "own", "both")
+
+
 def gas_broker():
-    """(host, port, user, password) for the gas node's broker."""
-    host, port, user, password = MQTT_HOST, MQTT_PORT, "", ""
+    """How the gas node is reached: (mode, host, port, user, password).
+
+    mode "shared" uses the same broker as everything else, "own" uses the
+    private one below, "both" listens on the two at once. "both" is what makes
+    moving the node painless: whichever broker the board is flashed for, the
+    readings arrive, so there is no moment when they are lost."""
+    mode, host, port, user, password = "shared", "", 1883, "", ""
     try:
         with open(GAS_BROKER_FILE, encoding="utf-8") as fh:
             c = json.load(fh)
@@ -695,13 +703,82 @@ def gas_broker():
             host = str(c["host"])
             port = int(c.get("port") or 1883)
             user, password = str(c.get("user") or ""), str(c.get("password") or "")
+            mode = "own"                      # files written before modes existed
+        if str(c.get("mode") or "") in GAS_MODES:
+            mode = str(c["mode"])
     except (OSError, ValueError, TypeError):
         pass
     host = os.environ.get("GAS_MQTT_HOST", host)
     port = int(os.environ.get("GAS_MQTT_PORT", port))
     user = os.environ.get("GAS_MQTT_USER", user)
     password = os.environ.get("GAS_MQTT_PASS", password)
-    return host, port, user, password
+    if os.environ.get("GAS_MQTT_MODE") in GAS_MODES:
+        mode = os.environ["GAS_MQTT_MODE"]
+    if not host:
+        mode = "shared"                       # nothing to switch to
+    return mode, host, port, user, password
+
+
+def gas_broker_save(mode, host, port, user, password):
+    """Write the file. An empty password keeps the one already stored."""
+    if mode not in GAS_MODES:
+        raise ValueError("mode must be one of " + ", ".join(GAS_MODES))
+    host = str(host or "").strip()
+    if mode != "shared" and not host:
+        raise ValueError("give the broker address, or choose the shared broker")
+    try:
+        port = int(port or 1883)
+    except (TypeError, ValueError):
+        raise ValueError("the port must be a number")
+    if not 1 <= port <= 65535:
+        raise ValueError("the port must be between 1 and 65535")
+    if not password:
+        password = gas_broker()[4]            # keep what is already saved
+    body = {"mode": mode, "host": host, "port": port,
+            "user": str(user or ""), "password": password}
+    try:
+        with open(GAS_BROKER_FILE, "w", encoding="utf-8") as fh:
+            json.dump(body, fh)
+        os.chmod(GAS_BROKER_FILE, 0o600)
+    except OSError as e:
+        raise ValueError("could not save it on the server: %s" % e)
+    return body
+
+
+class MqttGroup:
+    """One or more connections treated as a single one.
+
+    Only one broker carries the node's traffic at a time, so listening on both
+    does not double anything up."""
+
+    def __init__(self, conns):
+        self.conns = list(conns)              # every connection, parked or not
+
+    @property
+    def live(self):
+        return [c for c in self.conns if c.wanted]
+
+    @property
+    def connected(self):
+        return any(c.connected for c in self.live)
+
+    @property
+    def error(self):
+        for c in self.live:
+            if not c.connected and c.error:
+                return ("%s: %s" % (c.label, c.error)) if len(self.live) > 1 else c.error
+        return ""
+
+    def start(self):
+        for c in self.conns:
+            c.start()
+
+    def publish(self, topic, payload, retain=False):
+        ok = False
+        for c in self.live:
+            if c.connected and c.publish(topic, payload, retain):
+                ok = True
+        return ok
 CONTROL_FILE = os.path.join(HERE, "control.json")
 CONTROL_LOG  = os.path.join(HERE, "control.log")
 AUTO_CACHE   = os.path.join(HERE, "auto_settings.json")   # last settings the ESP32 reported
@@ -754,6 +831,8 @@ class Mqtt:
     def __init__(self, host, port, topics, on_message, user="", password=""):
         self.host, self.port, self.topics, self.on_message = host, port, topics, on_message
         self.user, self.password = user or "", password or ""
+        self.wanted = True          # False parks the connection without ending its thread
+        self.label = ""
         self.sock = None
         self.wlock = threading.Lock()
         self.connected = False
@@ -855,9 +934,27 @@ class Mqtt:
             self._write(b"\x70\x02" + body[:2])
         # CONNACK, SUBACK, PINGRESP, PUBACK: nothing to do
 
+    def set_wanted(self, flag):
+        """Park or resume this connection. Takes effect within a second."""
+        if bool(flag) == self.wanted:
+            return
+        self.wanted = bool(flag)
+        if not self.wanted:
+            with self.wlock:
+                try:
+                    if self.sock:
+                        self.sock.close()
+                except OSError:
+                    pass
+
     def run(self):
         delay = 2
         while True:
+            if not self.wanted:
+                self.connected = False
+                time.sleep(1)
+                delay = 2
+                continue
             try:
                 self._connect()
                 self.connected, self.since, self.error, delay = True, time.time(), "", 2
@@ -867,6 +964,8 @@ class Mqtt:
                     if time.time() - last_ping > 25:
                         self._write(b"\xc0\x00")
                         last_ping = time.time()
+                    if not self.wanted:
+                        raise OSError("parked")
                     try:
                         chunk = self.sock.recv(4096)
                     except socket.timeout:
@@ -1238,10 +1337,23 @@ class GasDevice:
                 self.cfg, self.cfg_at, self.cfg_from = c["cfg"], c.get("at"), "saved copy"
         except (OSError, ValueError):
             pass
-        self.host, self.port, user, password = gas_broker()
-        self.mqtt = Mqtt(self.host, self.port,
-                         [self.t_data, self.t_cfg, self.t_set, self.t_status],
-                         self.on_message, user, password)
+        topics = [self.t_data, self.t_cfg, self.t_set, self.t_status]
+        self.shared = Mqtt(MQTT_HOST, MQTT_PORT, topics, self.on_message)
+        self.shared.label = "shared"
+        self.own = Mqtt(MQTT_HOST, MQTT_PORT, topics, self.on_message)
+        self.own.label = "own"
+        self.mqtt = MqttGroup([self.shared, self.own])
+        self.apply_broker()
+
+    def apply_broker(self):
+        """Point the two connections at what the settings now say."""
+        mode, host, port, user, password = gas_broker()
+        self.mode = mode
+        self.own.host, self.own.port = host or MQTT_HOST, port
+        self.own.user, self.own.password = user, password
+        self.shared.set_wanted(mode in ("shared", "both"))
+        self.own.set_wanted(mode in ("own", "both") and bool(host))
+        return mode
 
     def on_message(self, topic, payload):
         now = time.time()
@@ -1312,8 +1424,10 @@ class GasDevice:
         with self.lock:
             return {
                 "kind": "gas",
-                "broker": {"connected": self.mqtt.connected, "host": self.host,
-                           "port": self.port,
+                "broker": {"connected": self.mqtt.connected,
+                           "mode": self.mode,
+                           "host": ", ".join("%s:%d" % (c.host, c.port)
+                                             for c in self.mqtt.live) or "-",
                            "error": "" if self.mqtt.connected else self.mqtt.error},
                 "online": self.online(),
                 "data_age_s": age(self.data_at),
@@ -2320,6 +2434,23 @@ class Handler(BaseHTTPRequestHandler):
                     "readings": rows, "server_time": now,
                 })
 
+            if path == "/api/gas/broker":
+                mode, host, port, user, password = gas_broker()
+                dev = DEVICES.get("gas")
+                def _c(conn):
+                    if not conn:
+                        return {}
+                    return {"on": conn.wanted, "connected": conn.connected,
+                            "host": conn.host, "port": conn.port,
+                            "error": "" if conn.connected else conn.error}
+                return self._json({
+                    "mode": mode, "host": host, "port": port, "user": user,
+                    "has_password": bool(password),
+                    "shared_host": MQTT_HOST, "shared_port": MQTT_PORT,
+                    "shared": _c(getattr(dev, "shared", None)),
+                    "own": _c(getattr(dev, "own", None)),
+                })
+
             if path == "/api/mail":
                 st = mail_settings()
                 c = mail_cred()
@@ -2452,6 +2583,17 @@ class Handler(BaseHTTPRequestHandler):
 
             if path.startswith("/api/") and not self._signed_in():
                 return self._json({"ok": False, "error": "sign in first"}, 401)
+
+            if path == "/api/gas/broker":
+                try:
+                    gas_broker_save(str(body.get("mode") or ""), body.get("host"),
+                                    body.get("port"), body.get("user"),
+                                    str(body.get("password") or ""))
+                except ValueError as e:
+                    return self._json({"ok": False, "message": str(e)}, 400)
+                dev = DEVICES.get("gas")
+                mode = dev.apply_broker() if dev else gas_broker()[0]
+                return self._json({"ok": True, "mode": mode})
 
             if path == "/api/mail":
                 st = mail_settings()
@@ -2594,25 +2736,32 @@ def set_web_login_cli():
 def set_gas_broker_cli():
     """Point the gas node's MQTT connection at its own broker."""
     print("Set the broker the GAS node uses. The cool room is not affected.")
-    print("Leave the host empty to go back to the shared broker.")
-    host = input("Broker host [127.0.0.1]: ").strip()
-    if not host:
-        try:
-            os.remove(GAS_BROKER_FILE)
-            print("Removed", GAS_BROKER_FILE, "- gas uses", MQTT_HOST, "again.")
-        except OSError:
-            print("Nothing changed.")
-        return 0
-    port = input("Port [1883]: ").strip() or "1883"
-    user = input("User name (empty for none): ").strip()
-    pw = getpass.getpass("Password: ") if user else ""
-    with open(GAS_BROKER_FILE, "w", encoding="utf-8") as fh:
-        json.dump({"host": host, "port": int(port), "user": user, "password": pw}, fh)
-    os.chmod(GAS_BROKER_FILE, 0o600)
+    print("This can also be done on the dashboard: Settings > Gas broker.")
+    mode, host0, port0, user0, _pw0 = gas_broker()
+    print()
+    print("  1  shared  - the same broker as everything else (%s)" % MQTT_HOST)
+    print("  2  own     - the private broker only")
+    print("  3  both    - listen on the two at once (safe while moving the node)")
+    pick = input("Which [%s]: " % mode).strip().lower()
+    mode = {"1": "shared", "2": "own", "3": "both"}.get(pick, pick or mode)
+    if mode not in GAS_MODES:
+        print("Not one of the three - nothing changed.")
+        return 1
+    host, port, user, pw = host0, port0, user0, ""
+    if mode != "shared":
+        host = input("Broker host [%s]: " % (host0 or "127.0.0.1")).strip() or host0 or "127.0.0.1"
+        port = input("Port [%d]: " % (port0 or 1883)).strip() or (port0 or 1883)
+        user = input("User name [%s]: " % (user0 or "none")).strip() or user0
+        pw = getpass.getpass("Password (empty keeps the saved one): ") if user else ""
+    try:
+        gas_broker_save(mode, host, port, user, pw)
+    except ValueError as e:
+        print("Not saved:", e)
+        return 1
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         st = os.stat(HERE)
         os.chown(GAS_BROKER_FILE, st.st_uid, st.st_gid)
-    print("Saved to", GAS_BROKER_FILE)
+    print("Saved to", GAS_BROKER_FILE, "- mode", mode)
     print("Now restart the service:  sudo systemctl restart coolroom")
     return 0
 
@@ -2656,7 +2805,8 @@ def main():
             DEVICES[r["id"]] = (GasDevice if r["control"].get("kind") == "gas" else Device)(r)
             DEVICES[r["id"]].mqtt.start()
             _d = DEVICES[r['id']]
-            _h = f"{_d.host}:{_d.port}" if hasattr(_d, 'host') else f"{MQTT_HOST}:{MQTT_PORT}"
+            _h = (", ".join(f"{c.host}:{c.port}" for c in _d.mqtt.live) or "-") \
+                if isinstance(_d.mqtt, MqttGroup) else f"{_d.mqtt.host}:{_d.mqtt.port}"
             print(f"  {r['id']:9s} control via {_h} {r['control']['base']}"
                   f"  password {'set' if Guard.stored() else 'NOT SET - controls off'}", flush=True)
     print(f"  sign-in   {'set for ' + WebAuth.stored()['user'] if WebAuth.stored() else 'NOT SET - nobody can open the data'}", flush=True)

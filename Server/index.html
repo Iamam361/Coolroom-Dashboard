@@ -473,6 +473,11 @@ code{font-family:ui-monospace,'SF Mono',Menlo,monospace;font-size:calc(11.5px*va
 .setnav button:hover{background:var(--hover);color:var(--tx)}
 .setnav button.on{background:var(--accent);color:var(--accent-tx)}
 .setpane{display:none} .setpane.on{display:block}
+.gbopt{padding:10px 0;border-bottom:1px solid var(--line)}
+.gbopt:last-child{border-bottom:none}
+.gbopt label{display:block;cursor:pointer;margin:0}
+.gbopt b{margin-left:7px} .gbopt span{margin-left:7px;opacity:.75;font-variant-numeric:tabular-nums}
+.gbopt i{display:block;margin:3px 0 0 24px;font-style:normal;font-size:.86em;opacity:.7}
 .setpane .card{margin-bottom:16px}
 .sethead{margin-bottom:14px}
 .sethead h2{font-size:calc(19px*var(--fsk));font-weight:800;letter-spacing:-.6px}
@@ -1212,6 +1217,7 @@ body.locked .shell,body.locked .mnav{display:none!important}
             <button data-stab="charts">Charts</button>
             <button data-stab="data">Data</button>
             <button data-stab="mail">Daily e-mail</button>
+            <button data-stab="gasbroker">Gas broker</button>
             <button data-stab="account">Account</button>
             <button data-stab="activity">Activity log</button>
           </nav>
@@ -1546,6 +1552,45 @@ body.locked .shell,body.locked .mnav{display:none!important}
                   <code>python3 coolroom_api.py --set-mail</code>, then restart the service. For Gmail use an
                   app password from your Google account, not your ordinary password.
                 </div>
+              </div>
+            </div>
+
+            <div class="setpane" id="sp-gasbroker">
+              <div class="sethead"><h2>Gas broker</h2>
+                <p>Which MQTT broker the gas node is listened for on. The cool room is not affected by anything here.</p></div>
+              <div class="card pad">
+                <div class="gbopt"><label><input type="radio" name="gbmode" value="shared">
+                  <b>Shared broker</b><span id="gbSharedName">—</span>
+                  <i>The same broker as the cool room. Use this while the node still has its old firmware.</i></label></div>
+                <div class="gbopt"><label><input type="radio" name="gbmode" value="own">
+                  <b>My own broker</b><span id="gbOwnName">—</span>
+                  <i>The private broker on this server. Use this once the node has been re-flashed.</i></label></div>
+                <div class="gbopt"><label><input type="radio" name="gbmode" value="both">
+                  <b>Both at once</b>
+                  <i>Listens on the two together, so readings arrive whichever one the node is using. The safe choice while the node is being moved over.</i></label></div>
+              </div>
+              <div class="card pad">
+                <div class="sect">My own broker</div>
+                <div class="grid2">
+                  <div><label for="gbHost">Address</label><input id="gbHost" placeholder="127.0.0.1"></div>
+                  <div><label for="gbPort">Port</label><input id="gbPort" placeholder="1883"></div>
+                  <div><label for="gbUser">User name</label><input id="gbUser" placeholder="gasnode"></div>
+                  <div><label for="gbPass">Password</label><input id="gbPass" type="password" placeholder="(unchanged)"></div>
+                </div>
+                <div class="note" style="margin:11px 0 0">Leave the password empty to keep the one already saved on the server.</div>
+              </div>
+              <div class="card pad">
+                <div class="sect">Now</div>
+                <table class="stats">
+                  <tr><th>Broker</th><th>Listening</th><th>State</th></tr>
+                  <tr><td id="gbSharedAddr">—</td><td id="gbSharedOn">—</td><td id="gbSharedSt">—</td></tr>
+                  <tr><td id="gbOwnAddr">—</td><td id="gbOwnOn">—</td><td id="gbOwnSt">—</td></tr>
+                </table>
+                <div class="note" style="margin:11px 0 0">Node-RED writes the CSV files and has its own broker setting, which this page cannot change. If you switch away from a broker here, change it in Node-RED too, or logging stops.</div>
+              </div>
+              <div class="row" style="gap:9px;margin-top:4px">
+                <button class="btn pri" id="gbSave">Save</button>
+                <span class="note" id="gbNote"></span>
               </div>
             </div>
 
@@ -2246,7 +2291,7 @@ function wireLogin(){
 }
 
 /* ================= settings topics ================= */
-var STABS=['connection','appearance','typography','charts','data','mail','account','activity'];
+var STABS=['connection','appearance','typography','charts','data','mail','gasbroker','account','activity'];
 function setTab(t){
   if(STABS.indexOf(t)<0) t='connection';
   Array.prototype.forEach.call($('setNav').children,function(b){ b.classList.toggle('on',b.dataset.stab===t); });
@@ -2254,6 +2299,7 @@ function setTab(t){
   S.stab=t;
   if(t==='charts' && typeof drawChPrevSoon==='function') drawChPrevSoon();
   if(t==='mail') mailLoad();
+  if(t==='gasbroker') gbLoad();
 }
 
 /* ================= daily e-mail =================
@@ -2312,6 +2358,56 @@ async function mailPost(path,body,btn){
   }catch(e){ return {ok:false,d:{},msg:'cannot reach the server ('+e.message+')'}; }
   finally{ btn.disabled=false; btn.textContent=old; }
 }
+/* ---- Gas broker ------------------------------------------------------- */
+function gbNote(t,bad){ var n=$('gbNote'); if(!n) return;
+  n.textContent=t||''; n.style.color=bad?'var(--bad,#c0392b)':''; }
+function gbState(c){
+  if(!c||c.on===undefined) return '—';
+  if(!c.on) return 'not listening';
+  return c.connected ? 'connected' : ('trying — '+(c.error||'no answer'));
+}
+async function gbLoad(){
+  try{
+    var r=await fetch(apiBase()+'/api/gas/broker',{credentials:'same-origin',cache:'no-store'});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    var d=await r.json();
+    var m=document.querySelector('input[name=gbmode][value="'+d.mode+'"]');
+    if(m) m.checked=true;
+    $('gbHost').value=d.host||''; $('gbPort').value=d.port||1883; $('gbUser').value=d.user||'';
+    $('gbPass').placeholder=d.has_password?'(unchanged)':'(none saved yet)';
+    var shared=(d.shared_host||'?')+':'+(d.shared_port||1883);
+    var own=(d.host||'not set')+(d.host?(':'+(d.port||1883)):'');
+    $('gbSharedName').textContent=shared; $('gbOwnName').textContent=own;
+    $('gbSharedAddr').textContent=shared; $('gbOwnAddr').textContent=own;
+    $('gbSharedOn').textContent=(d.shared&&d.shared.on)?'yes':'no';
+    $('gbOwnOn').textContent=(d.own&&d.own.on)?'yes':'no';
+    $('gbSharedSt').textContent=gbState(d.shared); $('gbOwnSt').textContent=gbState(d.own);
+    gbNote(d.mode==='both'
+      ? 'Listening on both. Readings arrive whichever broker the node uses.'
+      : (d.mode==='own' ? 'Listening on your own broker only.'
+                        : 'Listening on the shared broker only.'));
+  }catch(e){ gbNote('Could not read the settings from the server ('+e.message+').',true); }
+}
+function wireGasBroker(){
+  if(!$('gbSave')) return;
+  $('gbSave').onclick=async function(){
+    var picked=document.querySelector('input[name=gbmode]:checked');
+    if(!picked){ gbNote('Choose one of the three first.',true); return; }
+    var body={mode:picked.value, host:$('gbHost').value.trim(),
+              port:parseInt($('gbPort').value,10)||1883,
+              user:$('gbUser').value.trim(), password:$('gbPass').value};
+    var r=await mailPost('/api/gas/broker',body,this);
+    if(!r.ok){ gbNote('Not saved — '+r.msg,true); return; }
+    $('gbPass').value='';
+    log('gas broker set to '+body.mode);
+    await gbLoad();
+    gbNote('Saved. It took effect straight away — no restart needed.');
+  };
+  Array.prototype.forEach.call(document.querySelectorAll('input[name=gbmode]'),function(b){
+    b.onchange=function(){ gbNote('Not saved yet — press Save.'); };
+  });
+}
+
 function wireMail(){
   $('mailSpan').onchange=function(){
     $('mailSpanNote').textContent=this.value==='today'
@@ -7316,6 +7412,7 @@ buildPicker('exFrom'); buildPicker('exTo');
 setQuick('today');
 wireLogin();
 wireMail();
+wireGasBroker();
 
 async function startApp(){
   if(S.started) return;
