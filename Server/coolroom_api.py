@@ -1088,7 +1088,10 @@ class Device:
         "pump":      {"values": ("ON", "OFF"),                 "needs": "manual"},
         "valve":     {"values": ("ON", "OFF"),                 "needs": "manual"},
         "fan":       {"values": ("ON", "OFF"),                 "needs": "manual"},
-        "fan_speed": {"values": ("0", "25", "50", "75", "100"), "needs": "manual"},
+        # CHANGED 22/12/2026: the ESP32 takes any percentage, so the five values
+        # below are only the presets the page offers; "range" is what is allowed.
+        "fan_speed": {"values": ("0", "25", "50", "75", "100"),
+                      "range": (0, 100), "needs": "manual"},
         "read":      {"values": ("1",),                        "needs": "manual"},
     }
 
@@ -1213,7 +1216,16 @@ class Device:
         if not spec:
             return 400, "unknown command"
         value = str(value).strip().upper() if cmd in ("manual", "pump", "valve", "fan") else str(value).strip()
-        if value not in spec["values"]:
+        rng = spec.get("range")
+        if rng:
+            try:
+                n = int(round(float(value)))
+            except ValueError:
+                return 400, cmd + " must be a number"
+            if not rng[0] <= n <= rng[1]:
+                return 400, "%s must be between %d and %d" % (cmd, rng[0], rng[1])
+            value = str(n)
+        elif value not in spec["values"]:
             return 400, "value not allowed for " + cmd
         snap = self.snapshot()
         if not snap["broker"]["connected"]:
@@ -2647,7 +2659,9 @@ class Handler(BaseHTTPRequestHandler):
                 out = dev.snapshot()
                 out.update({"room": room["id"], "available": True,
                             "password_set": bool(Guard.stored()),
-                            "commands": {k: list(v["values"]) for k, v in Device.COMMANDS.items()}})
+                            "commands": {k: list(v["values"]) for k, v in Device.COMMANDS.items()},
+                            "command_ranges": {k: list(v["range"]) for k, v in Device.COMMANDS.items()
+                                               if v.get("range")}})
                 return self._json(out)
 
             if path in ("/", "/index.html"):

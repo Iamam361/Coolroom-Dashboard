@@ -5953,8 +5953,9 @@ function ctlAge(sec){
    changed. Rebuilding everything on every poll would wipe the password box
    while someone types in it, and could swallow a click that lands just as
    the buttons are replaced. */
-function ctlBox(id,html,wire){
+function ctlBox(id,html,wire,hold){
   var e=$(id); if(!e) return;
+  if(hold && hold()) return;      /* ADDED 22/12/2026: don't redraw while a slider is being dragged */
   if(e.dataset.h===html) return;
   e.dataset.h=html; e.innerHTML=html;
   if(wire) wire(e);
@@ -6030,8 +6031,16 @@ function ctlRender(){
      ctlRowH('Pump', segBtns('pump', oo(s.pump), [{v:'OFF',t:'Off'},{v:'ON',t:'On'}], canDev,'Pump'))+
      ctlRowH('Water valve', segBtns('valve', oo(s.valve), [{v:'OFF',t:'Off'},{v:'ON',t:'On'}], canDev,'Water valve'))+
      ctlRowH('Fan', segBtns('fan', oo(s.fan), [{v:'OFF',t:'Off'},{v:'ON',t:'On'}], canDev,'Fan'))+
-     ctlRowH('Fan speed', segBtns('fan_speed', s.fan_speed==null?'':s.fan_speed,
-        [0,25,50,75,100].map(function(x){ return {v:String(x),t:x+'%'}; }), canDev,'Fan speed'))+
+     /* CHANGED 22/12/2026: the ESP32 takes any percentage, so this is a slider
+        for the in-between values with the old presets kept as quick taps. */
+     ctlRowH('Fan speed',
+        '<input type="range" id="fanPct" min="0" max="100" step="1" value="'+(s.fan_speed==null?0:s.fan_speed)+'"'+dis(canDev)+
+          ' style="flex:1;min-width:130px;max-width:240px" aria-label="Fan speed per cent">'+
+        '<output id="fanPctOut" style="min-width:46px;text-align:right;font-variant-numeric:tabular-nums">'+
+          (s.fan_speed==null?'\u2014':s.fan_speed+'%')+'</output>'+
+        segBtns('fan_speed', s.fan_speed==null?'':s.fan_speed,
+          [0,25,50,75,100].map(function(x){ return {v:String(x),t:x+'%'}; }), canDev,'Fan speed'),
+        'Drag for any value from 0 to 100%, or tap a preset. It sends when you let go.')+
      ctlRowH('Sensors', '<button class="btn sm" type="button" data-c="read" data-v="1" data-l="Read sensors now"'+dis(canDev)+'>Read sensors now</button>',
         'Asks the ESP32 for a fresh reading.')+
      '</div>',
@@ -6042,7 +6051,18 @@ function ctlRender(){
           ctlSend(b.dataset.c, b.dataset.v, b.dataset.l);
         };
       });
-    });
+      var sl=e.querySelector('#fanPct'), out=e.querySelector('#fanPctOut');
+      if(sl){
+        var show=function(){ if(out) out.textContent=sl.value+'%'; };
+        sl.oninput=function(){ CTL.fanDrag=true; show(); };
+        sl.onchange=function(){
+          CTL.fanDrag=false; show();
+          ctlSend('fan_speed', sl.value, 'Fan speed '+sl.value+'%');
+        };
+        sl.onblur=function(){ CTL.fanDrag=false; };
+      }
+    },
+    function(){ return !!CTL.fanDrag; });
 
   autoButtons();
   if($('autoBox') && !$('autoBox').dataset.drawn) autoDraw();
