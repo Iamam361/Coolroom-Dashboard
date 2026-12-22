@@ -7058,7 +7058,7 @@ function pwPage(page){
    start of its next round, saves it to EEPROM and answers on <topic>_cfg
    with what it now runs. The power estimate updates as the boxes change.
    ================================================================ */
-var GAS={chkAt:0, chkMsg:'', draft:null, dirty:false, sending:false, sentAt:0, info:'', cls:'', base:''};
+var GAS={chkAt:0, chkMsg:'', draft:null, dirty:false, sending:false, sentAt:0, info:'', cls:'', base:'', gapWas:{}};
 var GAS_KEYS=['v1','v2','v3','p1','p2','p3','off','gap'];
 /* the live timings on 06/12/2026, used until the node reports its own */
 var GAS_FALLBACK={v1:30,v2:30,v3:45,p1:30,p2:30,p3:30,off:10,gap:60,w:[{en:false},{en:false},{en:false}]};
@@ -7067,6 +7067,14 @@ var GAS_NW=3;                    /* time windows the node holds */
    The others stay at 10 min - a valve held open for longer is almost
    always a typo, and the node clamps to the same numbers anyway. */
 var GAS_LIM={v1:[5,600],v2:[5,600],v3:[5,600],p1:[0,600],p2:[0,600],p3:[0,600],off:[0,600],gap:[0,86400]};
+/* ADDED 22/12/2026: one value above the gap range, 99999, means HOLD - finish the
+   round that is running, then wait with the fan and valves off until new timings
+   are sent. e1/e2/e3 switch a valve out of the round altogether. Both match the
+   node's sketch and clean_gas() on the server. */
+var GAS_HOLD=99999;
+var GAS_VALVES=['e1','e2','e3'];
+function gasHeld(c){ return !!c && +c.gap===GAS_HOLD; }
+function gasOn(c,i){ return !c || c['e'+i]==null || +c['e'+i]!==0; }
 /* power: 1.3 A at 12 V while a valve and the fan run (measured); the fan
    alone in the purge is counted at the same current, so this is an upper
    figure. About 3 s per valve go on the sensor check before it opens. */
@@ -7081,6 +7089,7 @@ function gasWin(c,i){ return (c && c.w && c.w[i]) || {en:false}; }
 function gasSame(a,b){
   if(!a||!b) return false;
   if(!gasSetSame(a,b)) return false;
+  for(var vi=1;vi<=3;vi++) if(gasOn(a,vi)!==gasOn(b,vi)) return false;
   for(var i=0;i<GAS_NW;i++){
     var x=gasWin(a,i), y=gasWin(b,i);
     if(!!x.en!==!!y.en) return false;
@@ -7092,6 +7101,7 @@ function gasSetValid(c,pre){
   for(var i=0;i<GAS_KEYS.length;i++){
     var k=GAS_KEYS[i], v=c[k], l=GAS_LIM[k];
     if(v==null || v==='' || isNaN(v) || Math.round(v)!==+v) return pre+gasName(k)+': type a whole number of seconds.';
+    if(k==='gap' && +v===GAS_HOLD) continue;        /* hold is a flag, not a duration */
     if(v<l[0] || v>l[1]) return pre+gasName(k)+' must be between '+l[0]+' and '+l[1]+' s.';
   }
   return '';
@@ -7099,6 +7109,7 @@ function gasSetValid(c,pre){
 function gasValid(c){
   if(!c) return 'No timings.';
   var e=gasSetValid(c,'');
+  if(!e && !gasOn(c,1) && !gasOn(c,2) && !gasOn(c,3)) e='At least one valve has to stay switched on.';
   for(var i=0;!e && i<GAS_NW;i++){
     var w=gasWin(c,i); if(!w.en) continue;
     if(w.from==null || w.to==null || isNaN(w.from) || isNaN(w.to)) e='Window '+(i+1)+': set the start and end time.';
@@ -7132,6 +7143,7 @@ function gasNorm(c){
     if(w.to==null) w.to=[720,1080,1440][i];
     GAS_KEYS.forEach(function(k){ if(w[k]==null) w[k]=c[k]; });
   });
+  GAS_VALVES.forEach(function(e){ if(c[e]==null) c[e]=1; });
   delete c.act;
   return c;
 }
@@ -7140,10 +7152,13 @@ function gasName(k){
           p3:'Valve 3 purge',off:'All off after each purge',gap:'Between rounds'}[k]||k;
 }
 /* round length, on-time and energy for one set of timings */
-function gasPower(c){
+function gasPower(c,sw){
   if(!c || gasValid(c)) return null;
+  if(gasHeld(c)) return null;              /* held: there is no repeating round */
+  sw=sw||c;                                /* the valve switches are global, not per window */
   var on=0, round=+c.gap;
   [1,2,3].forEach(function(i){
+    if(!gasOn(sw,i)) return;               /* a switched-off valve is skipped every round */
     on+= +c['v'+i] + +c['p'+i];
     round+= GAS_CHECK_S + +c['v'+i] + +c['p'+i] + +c.off;
   });
@@ -7159,7 +7174,8 @@ function gasDay(c){
   var mins=gasMinutes(c), out={perDay:0,onDay:0,ah:0,wh:0,avgA:0,batt:0,sun:0};
   for(var i=0;i<=GAS_NW;i++){
     if(!mins[i]) continue;
-    var p=gasPower(i?c.w[i-1]:c), f=mins[i]/1440;
+    var p=gasPower(i?c.w[i-1]:c, c), f=mins[i]/1440;
+    if(!p) return null;                    /* a held set has no daily figure */
     ['perDay','onDay','ah','wh','avgA','batt','sun'].forEach(function(k){ out[k]+=p[k]*f; });
   }
   out.mins=mins;
@@ -7197,7 +7213,9 @@ function gasPage(){                       /* called from ctlRender for the gas r
     pill.textContent=!brokerOk?'Broker disconnected':!online?'Node offline':pending?'Online · change waiting':'Online';
     pill.className='pill '+(!brokerOk||!online?'bad':pending?'warn':'good');
   }
-  var a0=s.cfg&&s.cfg.act?gasWin(s.cfg,s.cfg.act-1):s.cfg, r0=gasPower(a0&&a0.en!==false?a0:s.cfg);
+  var a0=s.cfg&&s.cfg.act?gasWin(s.cfg,s.cfg.act-1):s.cfg, aSet=(a0&&a0.en!==false)?a0:s.cfg;
+  var r0=gasPower(aSet,s.cfg), held0=gasHeld(aSet);
+  var offV=[1,2,3].filter(function(i){ return s.cfg && !gasOn(s.cfg,i); });
   ctlBox('gasS','<div class="ctlstat">'+
     ctlTile('Gas node', online?'Online':'Offline', online?'ok':'err',
             (function(){ var d=s.data_age_s, st=s.status_age_s;
@@ -7208,8 +7226,10 @@ function gasPage(){                       /* called from ctlRender for the gas r
     ctlTile('In use now', !s.cfg||s.cfg.act==null?'—':s.cfg.act?('Window '+s.cfg.act):'Default', '',
             (function(){ var a=s.cfg&&s.cfg.act, w=a?gasWin(s.cfg,a-1):null;
               return w&&w.en?(gasHHMM(w.from)+'–'+gasHHMM(w.to)):(s.cfg&&s.cfg.act===0?'no window matches':''); })())+
-    ctlTile('Round', r0?gasDur(r0.round):'—', '', r0?('about '+Math.round(r0.perDay)+' a day'):'')+
-    '</div><div class="note" style="margin-top:11px">Broker: '+esc(s.broker.host||'')+(brokerOk?' (connected)':' (not connected)')+
+    ctlTile('Round', held0?'Held':(r0?gasDur(r0.round):'—'), held0?'warn':'',
+            held0?'waiting for new timings':(r0?('about '+Math.round(r0.perDay)+' a day'):''))+
+    '</div>'+(offV.length?('<div class="note" style="margin-top:11px">Valve '+offV.join(' and ')+' switched off - skipped every round.</div>'):'')+
+    '<div class="note" style="margin-top:11px">Broker: '+esc(s.broker.host||'')+(brokerOk?' (connected)':' (not connected)')+
     '. Topics: '+esc(s.topics.set)+' (to the node), '+esc(s.topics.cfg)+' (from the node).</div>');
 
   ctlBox('ctlL',ctlPwHtml(s,tok),ctlPwWire);
@@ -7301,23 +7321,37 @@ function gasButtons(){
 function gasDraw(){
   var box=$('gasBox'); if(!box || !GAS.draft) return;
   var s=CTL.snap||{}, run=s.cfg, c=GAS.draft;
-  var num=function(path,val,ref){
+  var sw=function(path,on,label){
+    return '<label style="display:inline-flex;gap:6px;align-items:center;cursor:pointer;white-space:nowrap">'+
+      '<input type="checkbox" class="autock" data-g="'+path+'"'+(on?' checked':'')+'>'+label+'</label>';
+  };
+  var num=function(path,val,ref,dis){
     var k=path.split('.').pop(), l=GAS_LIM[k];
-    return '<input type="number" class="autonum" data-g="'+path+'" value="'+(val==null?'':val)+'" step="1" min="'+l[0]+'" max="'+l[1]+'" style="width:84px">'+
-      '<span class="autou">s</span>'+(ref&&ref[k]!=null?'<span class="note" style="margin:0">now '+ref[k]+' s</span>':'');
+    var now=(ref&&ref[k]!=null)?(+ref[k]===GAS_HOLD?'<span class="note" style="margin:0">node is holding</span>'
+                                                   :'<span class="note" style="margin:0">now '+ref[k]+' s</span>'):'';
+    return '<input type="number" class="autonum" data-g="'+path+'" value="'+(val==null?'':val)+'" step="1" min="'+l[0]+'" max="'+l[1]+'" style="width:84px"'+(dis?' disabled':'')+'>'+
+      '<span class="autou">s</span>'+now;
   };
   var setRows=function(pre,set,ref){
-    var h='';
+    var h='', top=(pre===''), held=gasHeld(set);
     [1,2,3].forEach(function(i){
-      h+=ctlRowH('Valve '+i,'<span>open</span>'+num(pre+'v'+i,set['v'+i],ref)+'<span>then fan-only purge</span>'+num(pre+'p'+i,set['p'+i],ref));
+      var on=top?gasOn(GAS.draft,i):true;
+      h+=ctlRowH('Valve '+i,
+        (top?sw('e'+i,on,'use')+' ':'')+'<span>open</span>'+num(pre+'v'+i,set['v'+i],ref,!on)+
+        '<span>then fan-only purge</span>'+num(pre+'p'+i,set['p'+i],ref,!on),
+        (top&&!on)?'Switched off - this valve is skipped every round.':'');
     });
     h+=ctlRowH('All off',num(pre+'off',set.off,ref),'After each purge, with the fan and valves off.');
-    h+=ctlRowH('Between rounds',num(pre+'gap',set.gap,ref),'Everything off after valve 3, before the next round.');
+    h+=ctlRowH('Between rounds',
+      num(pre+'gap',held?(GAS.gapWas[pre]!=null?GAS.gapWas[pre]:''):set.gap,ref,held)+' '+sw(pre+'hold',held,'hold after this round'),
+      'Everything off after valve 3, before the next round - up to 24 h (86400 s). '+
+      'Hold stops the node after the round it is in and keeps it off until you send timings again.');
     return h;
   };
   var mins=gasValid(c)?null:gasMinutes(c);
   var used=function(i){ return mins?('used '+(mins[i]/60).toFixed(mins[i]%60?1:0)+' h a day'):''; };
-  var rate=function(set){ var p=gasPower(set); return p?('round '+gasDur(p.round)+', '+p.ah.toFixed(1)+' Ah a day if it ran all day'):''; };
+  var rate=function(set){ if(gasHeld(set)) return 'held after the current round';
+    var p=gasPower(set,c); return p?('round '+gasDur(p.round)+', '+p.ah.toFixed(1)+' Ah a day if it ran all day'):''; };
   var h='<div class="autosec"><h4>Default timings — used whenever no window below is on</h4>'+
         '<div class="note" style="margin:0 0 6px" id="gasN0">'+[used(0),rate(c)].filter(Boolean).join(' · ')+'</div>'+
         '<div class="ctlgrid">'+setRows('',c,run)+'</div></div>';
@@ -7341,12 +7375,18 @@ function gasDraw(){
     var onField=function(e){
       var t=e.target, g=t.dataset && t.dataset.g; if(!g || !GAS.draft) return;
       var parts=g.split('.'), obj=GAS.draft, k=parts[parts.length-1];
+      var pre=parts.length===2?parts[0]+'.':'';
       if(parts.length===2) obj=GAS.draft.w[+parts[0].slice(1)];
       if(k==='en') obj.en=t.checked;
+      else if(k==='hold'){
+        if(t.checked){ if(+obj.gap!==GAS_HOLD) GAS.gapWas[pre]=obj.gap; obj.gap=GAS_HOLD; }
+        else obj.gap=GAS.gapWas[pre]!=null?GAS.gapWas[pre]:60;
+      }
+      else if(k==='e1'||k==='e2'||k==='e3') GAS.draft[k]=t.checked?1:0;   /* always global */
       else if(k==='from'||k==='to'){ var m=gasMin(t.value); if(m==null) return; obj[k]=(k==='to'&&m===0)?1440:m; }
       else obj[k]=t.value===''?null:Number(t.value);
       GAS.dirty=true; GAS.info='';
-      if(k==='en') gasDraw();          /* only a window switched on or off changes the layout */
+      if(k==='en'||k==='hold'||k==='e1'||k==='e2'||k==='e3') gasDraw();   /* these change the layout */
       else gasNotes();
       gasInfoLine(); gasButtons(); gasPwDraw();
     };
@@ -7365,9 +7405,10 @@ function gasNotes(){
   var c=GAS.draft; if(!c) return;
   var mins=gasValid(c)?null:gasMinutes(c);
   var txt=function(i,set){
-    var p=gasPower(set), a=[];
+    var p=gasPower(set,c), a=[];
     if(mins) a.push('used '+(mins[i]/60).toFixed(mins[i]%60?1:0)+' h a day');
-    if(p) a.push('round '+gasDur(p.round)+', '+p.ah.toFixed(1)+' Ah a day if it ran all day');
+    if(gasHeld(set)) a.push('held after the current round');
+    else if(p) a.push('round '+gasDur(p.round)+', '+p.ah.toFixed(1)+' Ah a day if it ran all day');
     return a.join(' · ');
   };
   setTx('gasN0', txt(0,c));
