@@ -5036,7 +5036,17 @@ function alStuckMinutes(k){
 
 /* One channel checked. st: '' | 'ok' | 'low' | 'high' | 'stuck' | 'nodata'
    parts (only when limits are per position): [{p,v,t,st,lim}] */
+function alCheckBatt(){
+  var r=alRule('__batt');
+  if(!r.on) return {st:'',v:null,parts:null};
+  var p=battLatest(), b=p?gasBatt(p[1]):null;
+  if(!b) return {st:'nodata',v:null,parts:null};
+  if(b.chg) return {st:'ok',v:100,parts:null};       /* on charge: no level to judge */
+  if(r.lo!=null && b.pct<r.lo) return {st:'low',v:b.pct,parts:null};
+  return {st:'ok',v:b.pct,parts:null};
+}
 function alCheck(k){
+  if(k==='__batt') return alCheckBatt();
   var r=alRule(k);
   if(!r.on) return {st:'',v:null,parts:null};
   if(alSplit(r)){
@@ -5167,6 +5177,20 @@ function alRefresh(){
       '<div class="lim">'+(lim||'no limits set')+'</div></div>';
   });
 
+  if(ROOM.id==='gas'){
+    battLoad();
+    var bc=alCheck('__batt');
+    if(bc.st){
+      watched++;
+      var bsev=alSeverity(bc.st), bp=battLatest(), brr=alRule('__batt');
+      track('__batt', bsev);
+      cards+='<div class="alcard '+bsev+'"><div class="top"><i></i><b>Battery level</b>'+
+        '<span class="st">'+alWord(bc.st)+'</span></div>'+
+        '<div class="big">'+(bc.v==null?'—':bc.v)+'<u>%</u></div>'+
+        '<div class="lim">'+(brr.lo!=null?('low '+brr.lo+'%'):'no limit set')+
+        (bp?(' · '+bp[1].toFixed(2)+' V'):'')+'</div></div>';
+    }
+  }
   AL_NOW={err:bad,warn:warn};
   var host=$('alStatus');
   if(host) host.innerHTML = cards ||
@@ -5295,6 +5319,34 @@ function alBuildRules(){
       host.appendChild(sub);
     }
   });
+  /* ADDED 22/12/2026: the gas node's battery. It is not one of the room's
+     channels - it comes from the dashboard's own battery log - so it gets a
+     row of its own, with a low limit in per cent and nothing else. */
+  if(ROOM.id==='gas'){
+    var br=alRule('__batt');
+    var brow=el('div','alrow'+(br.on?' on':''));
+    brow.innerHTML=
+      '<input type="checkbox" class="ck" id="al-on-__batt"'+(br.on?' checked':'')+' aria-label="Watch the battery level">'+
+      '<div class="nm"><b>Battery level</b><small>% · worked out from the node\'s voltage</small></div>'+
+      (multi?'<span></span>':'')+
+      '<span class="lab">Low</span>'+
+      '<input type="number" step="1" min="0" max="100" id="al-lo-__batt" value="'+(br.lo==null?'':br.lo)+'" placeholder="20" aria-label="Battery level low limit">'+
+      '<span class="lab">High</span><input type="number" disabled placeholder="—" aria-label="not used">'+
+      '<span class="lab">Stuck</span><input type="number" disabled placeholder="—" aria-label="not used">';
+    host.appendChild(brow);
+    var bon=$('al-on-__batt'), blo=$('al-lo-__batt');
+    bon.onchange=function(){
+      alRule('__batt').on=this.checked;
+      brow.classList.toggle('on',this.checked);
+      save(); battLoad(true).then(alRefresh); battDraw();
+    };
+    blo.onchange=function(){
+      var r=alRule('__batt');
+      r.lo=alNum(blo);
+      if(r.lo!=null && !r.on){ r.on=true; bon.checked=true; brow.classList.add('on'); }
+      save(); alRefresh(); battDraw();
+    };
+  }
   DEFS.forEach(function(d){
     var on=$('al-on-'+d.k), lo=$('al-lo-'+d.k), hi=$('al-hi-'+d.k), st=$('al-st-'+d.k), pv=$('al-pv-'+d.k);
     function turnOn(){
@@ -7095,6 +7147,93 @@ var GAS_BATT={
            pts:[[11.00,0],[11.51,10],[11.66,20],[11.81,30],[11.96,40],[12.10,50],
                 [12.24,60],[12.37,70],[12.50,80],[12.62,90],[12.73,100]]}
 };
+/* ADDED 22/12/2026: the dashboard keeps its own battery log, because the gas
+   readings CSV is Node-RED's and carries no voltage column. /api/gas/battery
+   feeds both the chart below and the battery alarm. */
+var BATT={pts:[], at:0, busy:false, err:'', hours:24};
+function battLatest(){ return BATT.pts.length ? BATT.pts[BATT.pts.length-1] : null; }
+async function battLoad(force){
+  if(BATT.busy) return;
+  if(!force && Date.now()-BATT.at<60000) return;
+  BATT.busy=true;
+  try{ var r=await getJSON('/api/gas/battery?hours='+BATT.hours); BATT.pts=(r&&r.points)||[]; BATT.err=''; }
+  catch(e){ BATT.err=e.message||'could not be read'; }
+  BATT.busy=false; BATT.at=Date.now();
+}
+function battClock(ms,span){
+  var d=new Date(ms);
+  return span>36*3600000 ? (pad(d.getDate())+'/'+pad(d.getMonth()+1)) : (pad(d.getHours())+':'+pad(d.getMinutes()));
+}
+/* a plain SVG line, so it needs no chart library and works with the page offline */
+function battDraw(){
+  var box=$('battBox'); if(!box) return;
+  var rng=$('battRange');
+  if(rng) rng.innerHTML=[[6,'6 h'],[24,'24 h'],[168,'7 days']].map(function(r){
+    return '<button type="button" class="btn sm'+(BATT.hours===r[0]?' pri':'')+'" data-bh="'+r[0]+'">'+r[1]+'</button>';
+  }).join(' ');
+  if(rng && !rng._w){ rng._w=1; rng.onclick=function(e){
+    var b=e.target.closest('button'); if(!b||!b.dataset.bh) return;
+    BATT.hours=+b.dataset.bh; battDraw(); battLoad(true).then(battDraw); }; }
+  if(BATT.err){ box.innerHTML='<div class="note" style="color:var(--err)">The battery log could not be read: '+esc(BATT.err)+'</div>'; return; }
+  var raw=BATT.pts;
+  if(!raw.length){
+    box.innerHTML='<div class="note">Nothing logged yet. The dashboard writes one point every 2 minutes, '+
+      'from the moment the node first reports a voltage.</div>'; return; }
+
+  var W=760, H=180, L=36, R=12, T=14, B=24;
+  var t0=raw[0][0]*1000, t1=raw[raw.length-1][0]*1000;
+  if(t1-t0<300000) t1=t0+300000;
+  var span=t1-t0;
+  var X=function(ms){ return L+(ms-t0)/span*(W-L-R); };
+  var Y=function(p){ return T+(100-p)/100*(H-T-B); };
+
+  var line='', bands='', prev=null, bandFrom=null, lowest=null, lowestAt=null;
+  raw.forEach(function(p){
+    var b=gasBatt(p[1]); if(!b) return;
+    var x=X(p[0]*1000);
+    if(b.chg){                       /* on charge: no level to plot, so break the line */
+      if(bandFrom===null) bandFrom=x;
+      prev=null;
+      return;
+    }
+    if(bandFrom!==null){ bands+='<rect x="'+bandFrom.toFixed(1)+'" y="'+T+'" width="'+Math.max(1,x-bandFrom).toFixed(1)+'" height="'+(H-T-B)+'" fill="var(--ok)" opacity="0.12"/>'; bandFrom=null; }
+    if(lowest===null || b.pct<lowest){ lowest=b.pct; lowestAt=p[0]*1000; }
+    line+=(prev===null?'M':'L')+x.toFixed(1)+' '+Y(b.pct).toFixed(1)+' ';
+    prev=1;
+  });
+  if(bandFrom!==null) bands+='<rect x="'+bandFrom.toFixed(1)+'" y="'+T+'" width="'+Math.max(1,X(t1)-bandFrom).toFixed(1)+'" height="'+(H-T-B)+'" fill="var(--ok)" opacity="0.10"/>';
+
+  var grid='';
+  [0,20,40,60,80,100].forEach(function(p){
+    grid+='<line x1="'+L+'" y1="'+Y(p)+'" x2="'+(W-R)+'" y2="'+Y(p)+'" stroke="currentColor" opacity="0.14"/>'+
+          '<text x="'+(L-6)+'" y="'+(Y(p)+4)+'" text-anchor="end" font-size="11" fill="currentColor" opacity="0.65">'+p+'</text>';
+  });
+  var ticks='';
+  for(var i=0;i<=4;i++){
+    var ms=t0+span*i/4, x=X(ms);
+    ticks+='<text x="'+x.toFixed(0)+'" y="'+(H-6)+'" text-anchor="'+(i===0?'start':i===4?'end':'middle')+'" font-size="11" fill="currentColor" opacity="0.65">'+battClock(ms,span)+'</text>';
+  }
+  var lim=alRule('__batt'), limLine='';
+  if(lim.on && lim.lo!=null && lim.lo>=0 && lim.lo<=100)
+    limLine='<line x1="'+L+'" y1="'+Y(lim.lo)+'" x2="'+(W-R)+'" y2="'+Y(lim.lo)+'" stroke="var(--err)" stroke-dasharray="5 4" opacity="0.8"/>';
+
+  var last=raw[raw.length-1], lb=gasBatt(last[1]);
+  var head='<div class="ctlrow" style="gap:16px;margin-bottom:8px"><b style="font-size:22px">'+
+    (lb? (lb.chg?'On charge':lb.pct+'%') : '—')+'</b>'+
+    '<span class="note" style="margin:0">'+last[1].toFixed(2)+' V · '+(lb?lb.name:'')+'</span>'+
+    (lowest!=null?'<span class="note" style="margin:0">lowest in this window '+lowest+'% at '+battClock(lowestAt,span)+'</span>':'')+
+    '<span class="note" style="margin:0">'+raw.length+' points</span></div>';
+
+  box.innerHTML=head+
+    '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block;color:var(--fg)" role="img" aria-label="Battery level over time">'+
+      bands+grid+limLine+
+      '<path d="'+line+'" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>'+
+      ticks+
+    '</svg>'+
+    '<div class="note" style="margin-top:6px">Worked out from the voltage the node reports, so it is rough. '+
+    'The line breaks over the shaded stretches: the pack was on charge there, and a charging voltage cannot give a level'+
+    (lim.on&&lim.lo!=null?'. The dashed line is the alarm limit at '+lim.lo+'%':'')+'.</div>';
+}
 /* null = no reading; 'chg' = above the table, so it is on charge */
 function gasBatt(v){
   if(v==null || isNaN(v)) return null;
@@ -7232,6 +7371,8 @@ function gasPage(){                       /* called from ctlRender for the gas r
       '<div class="card pad ctlcard"><div class="ctlrow" style="justify-content:space-between;margin-bottom:10px">'+
         '<div class="sect" style="margin:0">Sensor status</div>'+
         '<button type="button" class="btn sm" id="gasChk">Check sensors</button></div><div id="gasSen"></div></div>'+
+      '<div class="card pad ctlcard"><div class="ctlrow" style="justify-content:space-between;margin-bottom:10px">'+
+        '<div class="sect" style="margin:0">Battery</div><span id="battRange"></span></div><div id="battBox"></div></div>'+
       '<div class="card pad ctlcard"><div class="sect">Control password</div><div id="ctlL"></div><div class="ctlmsg" id="ctlMsg"></div></div>'+
       '<div class="card pad ctlcard"><div class="sect">Step timings</div><div class="autoinfo" id="gasInfo"></div><div id="gasBox"></div></div>'+
       '<div class="card pad ctlcard"><div class="sect">Estimated power use</div><div id="gasPw"></div></div>';
@@ -7268,6 +7409,7 @@ function gasPage(){                       /* called from ctlRender for the gas r
 
   ctlBox('ctlL',ctlPwHtml(s,tok),ctlPwWire);
   gasSensors(s);
+  battDraw(); battLoad().then(battDraw);
 
   if(!GAS.draft || (!GAS.dirty && !GAS.sending)){
     var base=s.requested||s.cfg||GAS_FALLBACK;

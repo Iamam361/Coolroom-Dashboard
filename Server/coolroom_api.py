@@ -686,6 +686,14 @@ MQTT_PORT = int(os.environ.get("COOLROOM_MQTT_PORT", "1883"))
 # coolroom.service), so the file lives there like web_sessions.json. Older
 # installs kept it beside the program; that copy is still read, once.
 GAS_BROKER_FILE = os.path.join(FEED_DIR, "gas_broker.json")
+# ADDED 22/12/2026: the battery log. The gas room's readings CSV is written by
+# Node-RED and has no voltage column, so the dashboard keeps its own small log
+# of the MAX471 voltage that arrives in every status message. data/ is the only
+# folder the service may write.
+GAS_BATT_FILE  = os.path.join(FEED_DIR, "gas_battery.csv")
+GAS_BATT_EVERY = 120            # s between logged points - the node speaks far more often
+GAS_BATT_KEEP  = 30 * 86400     # drop points older than 30 days
+GAS_BATT_TRIM  = 500            # rows written between tidy-ups
 GAS_BROKER_OLD  = os.path.join(HERE, "gas_broker.json")
 
 
@@ -1257,6 +1265,44 @@ GAS_SENSORS = [("CO", "co"), ("Methane, laser", "ch4"), ("Methane, MiCS", "ch4_m
                ("Probe 1", "prb_v1"), ("Probe 2", "prb_v2"), ("Probe 3", "prb_v3")]
 
 
+def gas_battery_points(hours):
+    """[[unix_s, volts], ...] oldest first, for the last `hours`."""
+    cut = time.time() - hours * 3600
+    out = []
+    try:
+        with open(GAS_BATT_FILE, newline="", encoding="utf-8") as fh:
+            for row in csv.reader(fh):
+                if len(row) < 2 or row[0] == "ts":
+                    continue
+                try:
+                    t, v = int(float(row[0])), float(row[1])
+                except ValueError:
+                    continue
+                if t >= cut:
+                    out.append([t, v])
+    except OSError:
+        pass
+    out.sort()
+    return out
+
+
+def gas_battery_trim():
+    """Rewrite the log without the points older than GAS_BATT_KEEP."""
+    keep = gas_battery_points(GAS_BATT_KEEP / 3600.0)
+    tmp = GAS_BATT_FILE + ".tmp"
+    try:
+        with open(tmp, "w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh)
+            w.writerow(["ts", "volt"])
+            w.writerows(keep)
+        os.replace(tmp, GAS_BATT_FILE)
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
 def _gas_set(c, where):
     out = {}
     for k in GAS_KEYS:
@@ -1368,6 +1414,8 @@ class GasDevice:
         self.req, self.req_at, self.sent_at = None, None, None
         self.data_at, self.valve, self.round = None, None, None
         self.fields = {}             # every field of the latest reading, as the node sent it
+        self.batt_at = 0.0           # when the battery voltage was last written to the log
+        self.batt_n = 0              # rows written since the last tidy-up
         try:
             with open(GAS_CACHE, encoding="utf-8") as fh:
                 c = json.load(fh)
@@ -1415,6 +1463,7 @@ class GasDevice:
                 self.status_at = now
                 self.fields = {k.strip(): v.strip() for k, v in
                                (x.split("=", 1) for x in payload.split(",") if "=" in x)}
+                self.log_battery(now)
             elif topic == self.t_data:
                 self.data_at = now
                 m = re.search(r"valve=(\d+)", payload)
@@ -1483,6 +1532,28 @@ class GasDevice:
                 "batt_v": _num_or_none(self.fields.get("volt")),
                 "status_age_s": age(self.status_at), "check_sent_age_s": age(self.check_sent_at),
             }
+
+    def log_battery(self, now):
+        """Append the battery voltage, at most one point every GAS_BATT_EVERY
+        seconds (call with the lock held). A node with no MAX471, or one that
+        reported a word instead of a number, writes nothing."""
+        v = _num_or_none(self.fields.get("volt"))
+        if v is None or now - self.batt_at < GAS_BATT_EVERY:
+            return
+        self.batt_at = now
+        try:
+            new = not os.path.exists(GAS_BATT_FILE)
+            with open(GAS_BATT_FILE, "a", newline="", encoding="utf-8") as fh:
+                w = csv.writer(fh)
+                if new:
+                    w.writerow(["ts", "volt"])
+                w.writerow([int(now), round(v, 3)])
+        except OSError:
+            return                      # a full or read-only disk must not stop the node
+        self.batt_n += 1
+        if self.batt_n >= GAS_BATT_TRIM:
+            self.batt_n = 0
+            gas_battery_trim()
 
     def sensor_states(self):
         """Each sensor's state in the latest reading (call with the lock held)."""
@@ -2476,6 +2547,15 @@ class Handler(BaseHTTPRequestHandler):
                     "fields": [c["key"] for c in room["channels"]],
                     "readings": rows, "server_time": now,
                 })
+
+            if path == "/api/gas/battery":
+                try:
+                    hours = float(q.get("hours", [24])[0])
+                except ValueError:
+                    return self._json({"error": "hours must be a number"}, 400)
+                hours = max(1.0, min(hours, 24 * 31))
+                return self._json({"points": gas_battery_points(hours),
+                                   "hours": hours, "every_s": GAS_BATT_EVERY})
 
             if path == "/api/gas/broker":
                 mode, host, port, user, password = gas_broker()
