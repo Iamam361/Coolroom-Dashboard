@@ -1230,7 +1230,12 @@ class Device:
 GAS_KEYS = ("v1", "v2", "v3", "p1", "p2", "p3", "off", "gap")
 GAS_LIMITS = {"v1": (5, 600), "v2": (5, 600), "v3": (5, 600),
               "p1": (0, 600), "p2": (0, 600), "p3": (0, 600),
-              "off": (0, 600), "gap": (0, 3600)}           # the same limits as the sketch
+              "off": (0, 600), "gap": (0, 86400)}          # the same limits as the sketch
+# CHANGED 21/12/2026: gap was (0, 3600). The sketch now takes up to 24 h, and
+# the one value above that range, 99999, means HOLD: finish the round, then
+# wait with the fan and valves off until different timings arrive.
+GAS_HOLD = 99999
+GAS_VALVES = ("e1", "e2", "e3")   # 1 = that valve is used, 0 = skipped every round
 GAS_CACHE = os.path.join(HERE, "gas_timings.json")        # last timings the node reported
 GAS_ONLINE_GRACE = 900          # s of silence before the gas node counts as offline
                                 # (it reports its sensors about every 5 min)
@@ -1254,6 +1259,9 @@ def _gas_set(c, where):
         if x != x or x in (float("inf"), float("-inf")):
             raise ValueError(where + k + " is not valid")
         lo, hi = GAS_LIMITS[k]
+        if k == "gap" and int(round(x)) == GAS_HOLD:
+            out[k] = GAS_HOLD                       # hold until new timings arrive
+            continue
         if not lo <= x <= hi:
             raise ValueError(f"{where}{k} must be between {lo} and {hi} s")
         out[k] = int(round(x))
@@ -1284,6 +1292,10 @@ def clean_gas(c):
             if not (0 <= fr <= 1440 and 0 <= to <= 1440) or fr == to:
                 raise ValueError(name + "start and end must be different times of day")
             clean_w.append(dict({"en": True, "from": fr, "to": to}, **_gas_set(w, name)))
+        for e in GAS_VALVES:
+            out[e] = 1 if c.get(e, 1) else 0        # missing = on, as before
+        if not any(out[e] for e in GAS_VALVES):
+            raise ValueError("at least one valve has to stay switched on")
         out["w"] = clean_w
         return out, None
     except ValueError as e:
@@ -1293,6 +1305,7 @@ def clean_gas(c):
 def gas_payload(c):
     """the cleaned settings -> 'v1=30,...,gap=60,w1=360/720/...,w2=off,w3=off'"""
     parts = [f"{k}={c[k]}" for k in GAS_KEYS]
+    parts += [f"{e}={c.get(e, 1)}" for e in GAS_VALVES]
     for i, w in enumerate(c.get("w") or []):
         if w.get("en"):
             parts.append(f"w{i + 1}=" + "/".join(str(x) for x in [w["from"], w["to"]] + [w[k] for k in GAS_KEYS]))
@@ -1321,6 +1334,11 @@ def gas_kv(payload):
             except ValueError:
                 pass
         ws.append({"en": False})
+    for e in GAS_VALVES:
+        try:
+            out[e] = 1 if int(d[e]) else 0
+        except (KeyError, TypeError, ValueError):
+            out[e] = 1                              # a node without the feature uses all three
     out["w"] = ws
     if isinstance(d.get("act"), float):
         out["act"] = int(d["act"])
