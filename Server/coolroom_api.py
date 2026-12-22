@@ -1243,6 +1243,14 @@ GAS_ROUND_KEYS = ("v1", "p1", "v2", "p2", "v3", "p3", "off", "gap")   # one roun
 GAS_WINDOWS = 3
 # the node's sensors and the field in its reading that tells each one's state
 # (a number = OK; "No device" / "No data" = fault; "wait" = warming up)
+def _num_or_none(v):
+    """a reading the node sent as a number, or None when it sent a word like 'No device'"""
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
 GAS_SENSORS = [("CO", "co"), ("Methane, laser", "ch4"), ("Methane, MiCS", "ch4_mics"),
                ("Oxygen", "o2"), ("Temperature / humidity", "temp"), ("Ethanol", "etoh"),
                ("Air flow", "flow"), ("CO\u2082", "co2"), ("VOC (SGX)", "voc_sgx"),
@@ -1468,6 +1476,11 @@ class GasDevice:
                 "limits": {k: list(v) for k, v in GAS_LIMITS.items()},
                 "windows": GAS_WINDOWS,
                 "sensors": self.sensor_states(),
+                # ADDED 22/12/2026: the MAX471 battery voltage. sensorStatusText() in
+                # the sketch sends each sensor's FIRST field, and PwrMon's first field
+                # is volt, so this arrives with every status message - no change to
+                # Node-RED or the CSV is needed for the page to show a battery level.
+                "batt_v": _num_or_none(self.fields.get("volt")),
                 "status_age_s": age(self.status_at), "check_sent_age_s": age(self.check_sent_at),
             }
 
