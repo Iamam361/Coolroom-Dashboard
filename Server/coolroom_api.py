@@ -433,6 +433,27 @@ def _build_mix():
 
 ROOMS.append(_build_mix())
 BY_ID["coolmix"] = ROOMS[-1]
+
+# ADDED 23/12/2026: a second service can serve one rig on its own port.
+#   COOLROOM_ROOMS=coolroom     serve only these rooms (comma separated)
+#   COOLROOM_READONLY=1         no Control page and no control API at all
+# Both are off by default, so the main site is unchanged.
+READONLY = os.environ.get("COOLROOM_READONLY") == "1"
+_only = [x.strip() for x in os.environ.get("COOLROOM_ROOMS", "").split(",") if x.strip()]
+if _only:
+    _missing = [x for x in _only if x not in BY_ID]
+    if _missing:
+        sys.stderr.write("COOLROOM_ROOMS names no such room: %s\nknown rooms: %s\n"
+                         % (", ".join(_missing), ", ".join(BY_ID)))
+        sys.exit(1)
+    ROOMS[:] = [r for r in ROOMS if r["id"] in _only]
+    BY_ID = {r["id"]: r for r in ROOMS}
+if READONLY:
+    # dropping "control" is what actually closes it: no device is built, so no
+    # MQTT control connection is opened, room_public reports control: false and
+    # the page hides its Control button. The guard below is the belt and braces.
+    for _r in ROOMS:
+        _r.pop("control", None)
 _cache: dict = {}                     # (room_id, day) -> (stamp, rows)
 _lock = threading.Lock()
 
@@ -1710,7 +1731,9 @@ GUARD = Guard()
 
 
 # ---------------------------------------------------------------- web sign-in
-WEB_LOGIN_FILE = os.path.join(HERE, "web_login.json")      # who may open the dashboard
+# CHANGED 23/12/2026: COOLROOM_LOGIN lets a second service on another port keep
+# its own sign-in, so one program folder can serve two sites with separate users.
+WEB_LOGIN_FILE = os.environ.get("COOLROOM_LOGIN", os.path.join(HERE, "web_login.json"))
 WEB_SESS_FILE  = os.path.join(FEED_DIR, "web_sessions.json")  # open sessions (hashed ids); data/ is writable for the service
 WEB_COOKIE     = "crs"
 WEB_TTL_SHORT  = 12 * 3600          # "keep me signed in" off
@@ -2642,6 +2665,9 @@ class Handler(BaseHTTPRequestHandler):
                 frm = max(frm, to_ms - 400 * 86400_000)
                 return self._json(power_summary(frm, to_ms, q.get("hours", ["all"])[0] == "solar"))
 
+            if READONLY and path.startswith("/api/control"):
+                return self._json({"error": "this site is view only"}, 403)
+
             if path == "/api/control/auto":
                 room = pick_room(q)
                 dev = DEVICES.get(room["id"])
@@ -2771,6 +2797,9 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as e:
                     sys.stderr.write(f"test mail failed: {e!r}\n")
                     return self._json({"ok": False, "message": str(e)}, 400)
+
+            if READONLY and path.startswith("/api/control"):
+                return self._json({"error": "this site is view only"}, 403)
 
             if path == "/api/control/unlock":
                 code, msg, tok = GUARD.unlock(self._ip(), str(body.get("password") or ""))
@@ -2920,6 +2949,9 @@ def main():
         except Exception as e:
             print("failed:", e)
             sys.exit(1)
+    if _only or READONLY:
+        print("  mode      %s%s" % (("rooms: " + ", ".join(r["id"] for r in ROOMS)) if _only else "all rooms",
+                                    ", VIEW ONLY" if READONLY else ""), flush=True)
     feed_rooms = [r for r in ROOMS if r.get("feed")]
     if feed_rooms and os.environ.get("COOLROOM_FEEDS_OFF") != "1":
         FEEDS = FeedLogger(feed_rooms)
