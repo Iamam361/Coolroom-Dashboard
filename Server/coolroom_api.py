@@ -1745,7 +1745,11 @@ GUARD = Guard()
 # CHANGED 23/12/2026: COOLROOM_LOGIN lets a second service on another port keep
 # its own sign-in, so one program folder can serve two sites with separate users.
 WEB_LOGIN_FILE = os.environ.get("COOLROOM_LOGIN", os.path.join(HERE, "web_login.json"))
-WEB_SESS_FILE  = os.path.join(FEED_DIR, "web_sessions.json")  # open sessions (hashed ids); data/ is writable for the service
+# CHANGED 23/12/2026: COOLROOM_SESSIONS moves just the session file, so a second
+# service can share this data folder - and so see the solar and corntrol feeds in
+# it - while keeping its own signed-in users.
+WEB_SESS_FILE  = os.environ.get("COOLROOM_SESSIONS",
+                                os.path.join(FEED_DIR, "web_sessions.json"))
 WEB_COOKIE     = "crs"
 WEB_TTL_SHORT  = 12 * 3600          # "keep me signed in" off
 WEB_TTL_LONG   = 30 * 86400         # "keep me signed in" on
