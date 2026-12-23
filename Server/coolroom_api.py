@@ -447,6 +447,17 @@ if _only:
                          % (", ".join(_missing), ", ".join(BY_ID)))
         sys.exit(1)
     ROOMS[:] = [r for r in ROOMS if r["id"] in _only]
+    # a combined room reads its members through BY_ID, so drop it unless every
+    # member survived the filter - otherwise the first page load raises KeyError
+    _kept = {r["id"] for r in ROOMS}
+    _lost = [r["id"] for r in ROOMS
+             if r.get("members") and not all(m in _kept for _, m, _ in r["members"])]
+    if _lost:
+        ROOMS[:] = [r for r in ROOMS if r["id"] not in _lost]
+        print("  note      %s needs %s - left out"
+              % (", ".join(_lost),
+                 ", ".join(sorted({m for r in BY_ID.values() if r.get("members")
+                                   for _, m, _ in r["members"]}))), flush=True)
     BY_ID = {r["id"]: r for r in ROOMS}
 if READONLY:
     # dropping "control" is what actually closes it: no device is built, so no
