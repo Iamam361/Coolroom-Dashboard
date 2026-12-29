@@ -236,6 +236,11 @@ ROOMS = [
             ch("co_t",    "CO_Temp(C)",          "CO sensor temp",       "°C", 2, diag=True),
             ch("ch4l_t",  "CH4_Laser_Temp(C)",   "CH₄ laser temp",  "°C", 2, diag=True),
             ch("o2_t",    "O2_Temp(C)",          "O₂ sensor temp",  "°C", 2, diag=True),
+            # ADDED 29/12/2026: the battery. Node-RED writes no voltage column,
+            # so this one has no CSV header; readings() fills it from the
+            # dashboard's own log. Everything else - charts, the Excel export,
+            # alarms - then treats it like any other channel.
+            ch("volt",    None,                  "Battery",              "V",   2),
             ch("etoh_v",  "EtOH_V(V)",           "Ethanol raw",          "V",     2, diag=True),
             ch("flow_v",  "Flow_V(V)",           "Flow raw",             "V",     2, diag=True),
             ch("ch4_err", "CH4_Laser_Err(code)", "CH₄ laser error", "code",  0, diag=True),
@@ -658,6 +663,8 @@ def readings(room, from_ms, to_ms, max_points):
             if from_ms <= r["t"] <= to_ms:
                 out.append(r)
     out.sort(key=lambda r: r["t"])
+    if room["id"] == "gas":
+        fill_battery(out, from_ms, to_ms)
     pos = "_src" if room.get("members") else (room.get("position") or {}).get("key")
     return thin_by_position(out, max_points, pos), len(out)
 
@@ -677,7 +684,10 @@ def latest(room):
     for day in reversed(list_days(room)):
         rows = load_day(room, day)
         if rows:
-            return rows[-1]
+            rec = rows[-1]
+            if room["id"] == "gas":
+                fill_battery([rec], rec["t"] - 7 * 86400_000, rec["t"] + 1000)
+            return rec
     return None
 
 
@@ -1328,6 +1338,46 @@ def gas_battery_points(hours):
         pass
     out.sort()
     return out
+
+
+def gas_battery_range(from_s, to_s):
+    """Logged points inside the window, plus the last one before it so a row at
+    the very start of a chart still has a value to hold."""
+    before, inside = None, []
+    try:
+        with open(GAS_BATT_FILE, newline="", encoding="utf-8") as fh:
+            for row in csv.reader(fh):
+                if len(row) < 2 or row[0] == "ts":
+                    continue
+                try:
+                    t, v = int(float(row[0])), float(row[1])
+                except ValueError:
+                    continue
+                if t < from_s:
+                    if before is None or t > before[0]:
+                        before = [t, v]
+                elif t <= to_s:
+                    inside.append([t, v])
+    except OSError:
+        return []
+    inside.sort()
+    return ([before] if before else []) + inside
+
+
+def fill_battery(rows, from_ms, to_ms):
+    """Carry each logged voltage forward onto the rows that follow it, the way a
+    meter reading stands until the next one is taken. Rows before the first
+    logged point keep None, which charts simply skip."""
+    if not rows:
+        return
+    pts = gas_battery_range(from_ms // 1000, to_ms // 1000 + 1)
+    i, cur = 0, None
+    for r in rows:
+        t = r["t"] / 1000.0
+        while i < len(pts) and pts[i][0] <= t:
+            cur = pts[i][1]
+            i += 1
+        r["volt"] = cur
 
 
 def gas_battery_trim():
