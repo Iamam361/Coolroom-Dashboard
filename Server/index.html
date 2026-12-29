@@ -102,6 +102,11 @@ svg{display:block}
 .chip:hover{color:var(--tx)}
 .chip.on{background:var(--accent);color:var(--accent-tx)}
 .chip.on .cic{background:rgba(255,255,255,.18)}
+.bspan{padding:5px 12px;border-radius:999px;border:1px solid var(--line);background:transparent;
+  color:var(--tx2);font:inherit;font-size:12px;cursor:pointer}
+.bspan:hover{color:var(--tx)}
+.bspan.on{background:var(--accent);color:var(--accent-tx);border-color:var(--accent)}
+.battbig{font-size:26px;font-weight:650;line-height:1}
 
 /* ================= cards ================= */
 .card{background:var(--panel);border-radius:var(--r-card);box-shadow:0 2px 14px rgba(22,22,26,.05)}
@@ -7132,6 +7137,231 @@ function gasBatt(v){
   return {v:v, pct:100, name:b.name};
 }
 var GAS_CHECK_S=3;
+/* ---------- Battery chart on the Control page (added 30/12/2026) -----------
+   The battery is also a normal channel on the charts page. This card draws the
+   same log in the place people look when they check the node, and behaves like
+   the other charts: a date range, quick spans, wheel zoom, drag to pan and
+   shift-drag to pick a stretch. It reads /api/gas/battery, nothing else. */
+var BATTC={span:'24h', from:null, to:null, chart:null, pts:[], busy:false,
+           err:'', last:0, timer:null, quiet:false, hushT:null};
+/* resetZoom() and a programmatic rescale both fire the zoom callback, which
+   would read them back as if the user had panned and drop the chosen span.
+   Everything we do to the scales ourselves runs inside this. */
+function battHush(ms){
+  BATTC.quiet=true;
+  clearTimeout(BATTC.hushT);
+  BATTC.hushT=setTimeout(function(){ BATTC.quiet=false; }, ms||250);
+}
+var BATT_SPANS=[['6h',6],['24h',24],['2d',48],['7d',168],['30d',720]];
+
+function battWin(){
+  if(BATTC.from!=null && BATTC.to!=null) return {from:BATTC.from, to:BATTC.to};
+  var h=24;
+  BATT_SPANS.forEach(function(x){ if(x[0]===BATTC.span) h=x[1]; });
+  var to=Date.now();
+  return {from:to-h*3600000, to:to};
+}
+/* y is null while the pack is on charge: the panel holds the voltage up, so a
+   level read from it would be wrong. The line breaks and the stretch is shaded. */
+function battSeries(){
+  return BATTC.pts.map(function(p){
+    var b=gasBatt(p[1]);
+    return {x:p[0]*1000, y:(b&&!b.chg)?b.pct:null, v:p[1], chg:!!(b&&b.chg)};
+  });
+}
+function battBands(){
+  var out=[], st=null, a=battSeries();
+  a.forEach(function(p){
+    if(p.chg){ if(st==null) st=p.x; }
+    else if(st!=null){ out.push([st,p.x]); st=null; }
+  });
+  if(st!=null && a.length) out.push([st,a[a.length-1].x]);
+  return out;
+}
+var battBandPlugin={
+  id:'battBands',
+  beforeDatasetsDraw:function(c){
+    var bands=c.$battBands||[]; if(!bands.length) return;
+    var x=c.scales.x, a=c.chartArea, g=c.ctx;
+    g.save(); g.fillStyle=hexA('#2e9e5b',0.12);
+    bands.forEach(function(b){
+      var l=x.getPixelForValue(b[0]), r=x.getPixelForValue(b[1]);
+      if(r<a.left || l>a.right) return;
+      l=Math.max(l,a.left); r=Math.min(r,a.right);
+      if(r>l) g.fillRect(l,a.top,r-l,a.bottom-a.top);
+    });
+    g.restore();
+  }
+};
+function battAfter(c){
+  if(BATTC.quiet) return;
+  var lo=c.scales.x.min, hi=c.scales.x.max;
+  if(!isFinite(lo)||!isFinite(hi)||hi<=lo) return;
+  BATTC.from=Math.round(lo); BATTC.to=Math.round(hi); BATTC.span='';
+  battSpanSync(); battHead();
+  clearTimeout(BATTC.timer);
+  BATTC.timer=setTimeout(function(){ battLoad(true); },350);
+}
+function battOpts(win){
+  var fmt=makeFmt(win.to-win.from);
+  return {
+    responsive:true, maintainAspectRatio:false, animation:false,
+    interaction:{mode:'index',intersect:false},
+    plugins:{
+      legend:{display:false},
+      zoom:{
+        limits:{x:{minRange:300000}},
+        pan:{enabled:true,mode:'x',onPanComplete:function(c){battAfter(c.chart);}},
+        zoom:{wheel:{enabled:CH.wheel!=='off',speed:0.12,
+                     modifierKey:(CH.wheel==='ctrl'?'ctrl':undefined)},
+              pinch:{enabled:true},
+              drag:{enabled:true,modifierKey:'shift',
+                    backgroundColor:hexA(TH.accent,0.15),
+                    borderColor:TH.accent,borderWidth:1},
+              mode:'x', onZoomComplete:function(c){battAfter(c.chart);}}
+      },
+      tooltip:{backgroundColor:TH.panel2,borderColor:TH.line,borderWidth:1,
+        titleColor:TH.tx2,bodyColor:TH.tx,padding:10,
+        titleFont:axisFont(),bodyFont:axisFont(),
+        callbacks:{
+          title:function(i){ return i.length?fmtDT(i[0].parsed.x):''; },
+          label:function(c){
+            var r=c.raw||{};
+            return (r.y==null?'on charge':r.y+'%')+
+                   (r.v!=null?('  \u00b7  '+(+r.v).toFixed(2)+' V'):'');
+          }}}
+    },
+    scales:{
+      x:{type:'linear',bounds:'ticks',
+         title:{display:true,text:'Time',color:TH.tick,font:titleFont()},
+         grid:{color:gridClr('x')},
+         ticks:{color:TH.tick,maxRotation:0,font:axisFont(),maxTicksLimit:8,
+                callback:function(v){ return fmt(v); }}},
+      y:{min:0,max:100,
+         title:{display:true,text:'Level (%)',color:TH.tick,font:titleFont()},
+         grid:{color:gridClr('y')},
+         ticks:{color:TH.tick,font:axisFont(),stepSize:20}}
+    }
+  };
+}
+function battDraw(keepView){
+  var cv=$('battCv'); if(!cv || typeof Chart!=='function') return;
+  var w=battWin(), data=battSeries(), bands=battBands();
+  if(BATTC.chart){
+    BATTC.chart.data.datasets[0].data=data;
+    BATTC.chart.$battBands=bands;
+    if(!keepView){
+      battHush();
+      BATTC.chart.options.scales.x.min=w.from;
+      BATTC.chart.options.scales.x.max=w.to;
+      BATTC.chart.options.scales.x.ticks.callback=battOpts(w).scales.x.ticks.callback;
+    }
+    BATTC.chart.update('none');
+    return;
+  }
+  var o=battOpts(w);
+  o.scales.x.min=w.from; o.scales.x.max=w.to;
+  BATTC.chart=new Chart(cv,{
+    type:'line',
+    data:{datasets:[{label:'Battery',data:data,
+      borderColor:TH.accent, backgroundColor:hexA(TH.accent,0.12),
+      borderWidth:CH.w||2, pointRadius:0, tension:0.15, spanGaps:false, fill:false}]},
+    options:o, plugins:[battBandPlugin]
+  });
+  BATTC.chart.$battBands=bands;
+  BATTC.chart.update('none');
+}
+function battHead(){
+  var e=$('battHead'); if(!e) return;
+  var seen=battSeries().filter(function(p){ return p.y!=null; });
+  var last=BATTC.pts.length?BATTC.pts[BATTC.pts.length-1]:null;
+  var b=last?gasBatt(last[1]):null, lo=null;
+  seen.forEach(function(p){ if(lo==null||p.y<lo.y) lo=p; });
+  var h=(b&&b.chg)?'<b class="battbig">On charge</b>'
+        :(b?'<b class="battbig">'+b.pct+'%</b>':'<b class="battbig">\u2014</b>');
+  h+='<span class="note" style="margin-left:10px">'+
+     (last?(+last[1]).toFixed(2)+' V':'no reading in this window')+
+     (b?' \u00b7 '+esc(b.name):'')+
+     (lo?' \u00b7 lowest in this window '+lo.y+'% at '+fmtTime(new Date(lo.x),false):'')+
+     ' \u00b7 '+BATTC.pts.length+' points</span>';
+  if(BATTC.err) h+='<div class="note" style="color:var(--err);margin-top:6px">'+esc(BATTC.err)+'</div>';
+  e.innerHTML=h;
+}
+async function battLoad(keepView){
+  if(BATTC.busy) return;
+  BATTC.busy=true; BATTC.last=Date.now();
+  var w=battWin();
+  try{
+    var d=await getJSON('/api/gas/battery?from='+Math.round(w.from)+'&to='+Math.round(w.to));
+    if(d && d.error){ BATTC.err=d.error; }
+    else { BATTC.pts=(d&&d.points)||[]; BATTC.err=''; }
+  }catch(e){ BATTC.err='Could not read the battery log.'; }
+  BATTC.busy=false;
+  battDraw(keepView); battHead();
+}
+function battSpanSync(){
+  var host=$('gasBattC'); if(!host) return;
+  Array.prototype.forEach.call(host.querySelectorAll('[data-bs]'),function(b){
+    b.classList.toggle('on', b.dataset.bs===BATTC.span);
+  });
+}
+function battWire(host){
+  Array.prototype.forEach.call(host.querySelectorAll('[data-bs]'),function(b){
+    b.onclick=function(){
+      BATTC.span=b.dataset.bs; BATTC.from=null; BATTC.to=null; BATTC.err='';
+      battHush();
+      if(BATTC.chart && BATTC.chart.resetZoom){ try{BATTC.chart.resetZoom();}catch(e){} }
+      battSpanSync(); battLoad(false);
+    };
+  });
+  var ap=$('battApply'); if(ap) ap.onclick=function(){
+    var f=$('battFrom').value, t=$('battTo').value;
+    if(!f||!t){ BATTC.err='Pick a start and an end.'; return battHead(); }
+    var fm=new Date(f).getTime(), tm=new Date(t).getTime();
+    if(!isFinite(fm)||!isFinite(tm)||tm<=fm){
+      BATTC.err='The end has to be after the start.'; return battHead(); }
+    BATTC.from=fm; BATTC.to=tm; BATTC.span=''; BATTC.err='';
+    battSpanSync(); battLoad(false);
+  };
+  var rs=$('battReset'); if(rs) rs.onclick=function(){
+    BATTC.span='24h'; BATTC.from=null; BATTC.to=null; BATTC.err='';
+    $('battFrom').value=''; $('battTo').value='';
+    battHush();
+    if(BATTC.chart && BATTC.chart.resetZoom){ try{BATTC.chart.resetZoom();}catch(e){} }
+    battSpanSync(); battLoad(false);
+  };
+}
+function battCard(){
+  var host=$('gasBattC'); if(!host) return;
+  if(host.dataset.built!=='1'){
+    host.innerHTML=
+      '<div id="battHead" style="margin-bottom:10px"></div>'+
+      '<div class="ctlrow" style="flex-wrap:wrap;gap:8px;margin-bottom:12px">'+
+        BATT_SPANS.map(function(x){
+          return '<button type="button" class="bspan" data-bs="'+x[0]+'">'+x[0]+'</button>';
+        }).join('')+
+        '<span class="note" style="margin-left:8px">from</span>'+
+        '<input type="datetime-local" id="battFrom" class="autonum" style="width:auto">'+
+        '<span class="note">to</span>'+
+        '<input type="datetime-local" id="battTo" class="autonum" style="width:auto">'+
+        '<button type="button" class="btn sm" id="battApply">Show</button>'+
+        '<button type="button" class="btn sm" id="battReset">Reset</button>'+
+      '</div>'+
+      '<div style="position:relative;height:250px"><canvas id="battCv"></canvas></div>'+
+      '<div class="note" style="margin-top:10px">Worked out from the voltage the node reports, so it is rough. '+
+      'The line breaks over the shaded stretches: the pack was on charge there, and a charging voltage cannot give a level. '+
+      esc(zoomHint())+' \u2014 the same as the charts page. '+
+      'Battery is a channel there too, so it is on the charts page and in the export.</div>';
+    if(BATTC.chart){ try{BATTC.chart.destroy();}catch(e){} BATTC.chart=null; }
+    host.dataset.built='1';
+    battWire(host);
+    battLoad(false);
+  } else if(BATTC.span && !BATTC.busy && Date.now()-BATTC.last>60000){
+    battLoad(false);
+  }
+  battSpanSync();
+}
+
 
 function gasSetSame(a,b){ return GAS_KEYS.every(function(k){ return +a[k]===+b[k]; }); }
 function gasWin(c,i){ return (c && c.w && c.w[i]) || {en:false}; }
@@ -7249,6 +7479,7 @@ function gasPage(){                       /* called from ctlRender for the gas r
   if(!$('gasS')){
     host.innerHTML=
       '<div class="card pad ctlcard"><div class="sect">Status now</div><div id="gasS"></div></div>'+
+      '<div class="card pad ctlcard"><div class="sect">Battery</div><div id="gasBattC"></div></div>'+
       '<div class="card pad ctlcard"><div class="ctlrow" style="justify-content:space-between;margin-bottom:10px">'+
         '<div class="sect" style="margin:0">Sensor status</div>'+
         '<button type="button" class="btn sm" id="gasChk">Check sensors</button></div><div id="gasSen"></div></div>'+
@@ -7288,6 +7519,7 @@ function gasPage(){                       /* called from ctlRender for the gas r
 
   ctlBox('ctlL',ctlPwHtml(s,tok),ctlPwWire);
   gasSensors(s);
+  battCard();
 
   if(!GAS.draft || (!GAS.dirty && !GAS.sending)){
     var base=s.requested||s.cfg||GAS_FALLBACK;

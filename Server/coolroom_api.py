@@ -269,6 +269,9 @@ ROOMS = [
              "icon": "i-drop", "cls": "hum",  "series": [{"k": "rh",  "label": "RH"}]},
             {"id": "FLOW", "title": "Flow",            "short": "Flow",  "unit": "m/s",  "dec": 2,
              "icon": "i-wind", "cls": "vel",  "series": [{"k": "flow","label": "Flow"}]},
+            {"id": "BATT", "title": "Battery voltage",  "short": "Battery", "unit": "V", "dec": 2,
+             "icon": "i-chart", "cls": "vel",
+             "series": [{"k": "volt", "label": "Battery"}]},
             {"id": "PROBE", "title": "Probe temperatures", "short": "Probes", "unit": "°C", "dec": 2,
              "icon": "i-temp", "cls": "temp", "diag": True,
              "series": [{"k": "p1", "label": "Probe 1"}, {"k": "p2", "label": "Probe 2"},
@@ -2649,6 +2652,23 @@ class Handler(BaseHTTPRequestHandler):
                 })
 
             if path == "/api/gas/battery":
+                # A window (from/to, in ms) lets the chart pan and zoom like the
+                # others; `hours` stays for the quick 6h/24h/7d buttons.
+                frm_q = q.get("from", [None])[0]
+                to_q = q.get("to", [None])[0]
+                if frm_q is not None and to_q is not None:
+                    try:
+                        f_ms, t_ms = float(frm_q), float(to_q)
+                    except ValueError:
+                        return self._json({"error": "from and to must be numbers"}, 400)
+                    if t_ms <= f_ms:
+                        return self._json({"error": "to must be after from"}, 400)
+                    if (t_ms - f_ms) > 93 * 86400000.0:
+                        return self._json({"error": "window too wide"}, 400)
+                    return self._json({"points": gas_battery_range(f_ms / 1000.0,
+                                                                   t_ms / 1000.0),
+                                       "from": f_ms, "to": t_ms,
+                                       "every_s": GAS_BATT_EVERY})
                 try:
                     hours = float(q.get("hours", [24])[0])
                 except ValueError:
